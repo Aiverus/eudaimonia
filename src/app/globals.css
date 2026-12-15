@@ -1,21 +1,21 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Cinzel", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-tavern-bg: #13100e;
-  --color-tavern-surface: #1d1814;
-  --color-tavern-walnut: #261f1a;
-  --color-tavern-border: #3a3026;
-  --color-parchment: #f2e8d5;
-  --color-ash: #a89c8a;
+  --color-tavern-bg: #0f0d0b;
+  --color-tavern-surface: #181512;
+  --color-tavern-walnut: #211c18;
+  --color-tavern-border: #2e2822;
+  --color-parchment: #f5efe6;
+  --color-ash: #9d9387;
   --color-amber-lantern: #f5a623;
-  --color-ember: #e06d32;
-  --color-gold: #c9a24b;
-  --color-verdant: #5fa86a;
-  --color-crimson: #c84b31;
+  --color-ember: #e07638;
+  --color-gold: #d6b26e;
+  --color-verdant: #5bb374;
+  --color-crimson: #d95b43;
 }
 
 :root {
@@ -24,28 +24,28 @@
 
 html,
 body {
-  background-color: #13100e;
-  color: #f2e8d5;
+  background-color: #0f0d0b;
+  color: #f5efe6;
   height: 100%;
   overflow-x: hidden;
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
 }
 
-/* GPU-composited non-scrolling atmospheric tavern backdrop (replaces background-attachment: fixed) */
+/* Serene GPU-composited warm charcoal backdrop with subtle overhead lantern warmth */
 .tavern-backdrop {
   pointer-events: none;
   position: fixed;
   inset: 0;
   z-index: 0;
   transform: translateZ(0);
-  background-color: #13100e;
+  background-color: #0f0d0b;
   background-image:
-    radial-gradient(ellipse 75% 45% at 50% -5%, rgba(245, 166, 35, 0.085), transparent 65%),
-    radial-gradient(ellipse 60% 45% at 85% 95%, rgba(224, 109, 50, 0.05), transparent 70%);
+    radial-gradient(ellipse 68% 40% at 50% -10%, rgba(245, 166, 35, 0.08), transparent 65%),
+    radial-gradient(ellipse 50% 35% at 85% 105%, rgba(224, 118, 56, 0.045), transparent 70%);
 }
 
-/* Lightweight GPU-composited corner vignette (replaces heavy 110px inset box-shadow blur) */
+/* Ultra-subtle edge vignette (GPU-composited gradient, zero blur shadow cost) */
 .tavern-vignette {
   pointer-events: none;
   position: fixed;
@@ -53,86 +53,59 @@ body {
   z-index: 30;
   transform: translateZ(0);
   background: radial-gradient(
-    ellipse 78% 76% at 50% 50%,
-    transparent 55%,
-    rgba(5, 4, 3, 0.56) 100%
+    ellipse 82% 80% at 50% 50%,
+    transparent 62%,
+    rgba(6, 5, 4, 0.42) 100%
   );
 }
 
-/* Pre-baked 128x128 static grain PNG (zero runtime SVG feTurbulence filter cost) */
-.tactile-grain {
-  background-image: url("/textures/grain.png");
-  background-repeat: repeat;
-  background-size: 128px 128px;
+/* Calm modern elevated card surfaces — clean hairlines, zero noisy chrome */
+.calm-surface-panel {
+  position: relative;
+  background-color: #171411;
+  border: 1px solid rgba(245, 239, 230, 0.075);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
 
-/* Realistic dark aged-walnut tavern panel — lightweight single shallow shadow + cheap gradients */
-.tavern-wood-panel {
+.calm-elevated-panel {
+  position: relative;
+  background: linear-gradient(180deg, #1d1915 0%, #171411 100%);
+  border: 1px solid rgba(245, 239, 230, 0.1);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+}
+
+.calm-amber-panel {
   position: relative;
   background:
-    radial-gradient(circle at 50% 0%, rgba(245, 166, 35, 0.05), transparent 60%),
-    radial-gradient(circle at 50% 50%, transparent 56%, rgba(6, 4, 3, 0.42) 100%),
-    linear-gradient(180deg, #241e19 0%, #1a1512 100%);
-  border: 1px solid rgba(201, 162, 75, 0.2);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    radial-gradient(ellipse 80% 70% at 50% 0%, rgba(245, 166, 35, 0.11), transparent 70%),
+    #191511;
+  border: 1px solid rgba(245, 166, 35, 0.28);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
 }
 
-/* Realistic worn dark-parchment scroll surface — darkened corners via cheap radial gradients */
-.worn-scroll-panel {
+.calm-crimson-panel {
   position: relative;
   background:
-    radial-gradient(circle at 0% 0%, rgba(8, 5, 3, 0.48), transparent 34%),
-    radial-gradient(circle at 100% 0%, rgba(8, 5, 3, 0.48), transparent 34%),
-    radial-gradient(circle at 0% 100%, rgba(8, 5, 3, 0.5), transparent 35%),
-    radial-gradient(circle at 100% 100%, rgba(8, 5, 3, 0.5), transparent 35%),
-    linear-gradient(175deg, #2a231b 0%, #211b15 55%, #1c1611 100%);
-  border: 1px solid rgba(201, 162, 75, 0.28);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(217, 91, 67, 0.14), transparent 70%),
+    #1c1311;
+  border: 1px solid rgba(217, 91, 67, 0.38);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
 }
 
-/* Warm ember highlight card (Evening Campfire / Active Chapter) */
-.hearth-ember-panel {
-  position: relative;
-  background:
-    radial-gradient(ellipse 80% 70% at 50% 0%, rgba(245, 166, 35, 0.14), transparent 68%),
-    radial-gradient(circle at 50% 50%, transparent 55%, rgba(8, 5, 3, 0.46) 100%),
-    linear-gradient(180deg, #281f17 0%, #1c1511 100%);
-  border: 1px solid rgba(245, 166, 35, 0.36);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
-}
-
-/* Scorched crimson iron panel for Punishment Quest Lock */
-.crimson-trial-panel {
-  position: relative;
-  background:
-    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(200, 75, 49, 0.18), transparent 70%),
-    radial-gradient(circle at 50% 50%, transparent 52%, rgba(12, 4, 3, 0.52) 100%),
-    linear-gradient(180deg, #291815 0%, #1b110f 100%);
-  border: 1px solid rgba(200, 75, 49, 0.45);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
-}
-
-/* Subtle worn parchment hairline divider */
+/* Hairline divider */
 .scroll-divider {
   height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(201, 162, 75, 0.32) 20%,
-    rgba(201, 162, 75, 0.45) 50%,
-    rgba(201, 162, 75, 0.32) 80%,
-    transparent 100%
-  );
+  background-color: rgba(245, 239, 230, 0.07);
 }
 
-/* Carved groove XP bar */
+/* Clean progress track */
 .xp-track {
-  background: linear-gradient(180deg, #0f0c0a 0%, #181410 100%);
-  border: 1px solid rgba(201, 162, 75, 0.18);
+  background-color: rgba(245, 239, 230, 0.08);
 }
 
 .font-display {
   font-family: var(--font-display);
+  letter-spacing: -0.02em;
 }
 
 .font-mono-num {
@@ -140,18 +113,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom subtle scrollbars */
+/* Subtle dark scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #13100e;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #332920;
-  border-radius: 4px;
+  background: rgba(245, 239, 230, 0.14);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4b3c2f;
+  background: rgba(245, 239, 230, 0.24);
 }

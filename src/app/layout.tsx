@@ -3,9 +3,9 @@ import "./globals.css";
 import { GameProvider } from "@/components/providers/GameProvider";
 
 export const metadata: Metadata = {
-  title: "Eudaimonia — Personal Growth RPG",
+  title: "Eudaimonia — Build Your 5-Year Self",
   description:
-    "Turn your 5-year vision into a character build, forge discipline under strict Midnight Judgment, and chronicle your growth.",
+    "Turn your 5-year vision into a calm daily system. Gamify the process, spot your habit patterns, and watch your future compound.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#13100e",
+  themeColor: "#0f0d0b",
   width: "device-width",
   initialScale: 1,
 };
@@ -33,11 +33,11 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
           rel="stylesheet"
         />
       </head>
-      <body className="font-sans antialiased text-parchment selection:bg-amber-lantern/30 selection:text-parchment">
+      <body className="font-sans antialiased text-parchment selection:bg-amber-lantern/25 selection:text-parchment">
         <div className="tavern-backdrop" aria-hidden="true" />
         <div className="tavern-vignette" aria-hidden="true" />
         <GameProvider>{children}</GameProvider>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  analyzeHabitPatterns,
   applyDailyDecay,
   applySkillXp,
   completeQuest,
@@ -272,5 +273,65 @@ describe("Eudaimonia Pure RPG Engine", () => {
     expect(comparison.bossesDefeated).toBe(1);
     expect(comparison.totalXpEarned).toBe(300);
     expect(attrsNow.craft).toBeGreaterThan(base.day1Snapshot.attributes.craft);
+  });
+
+  it("detects obstacle trigger patterns and vision alignment skew", () => {
+    const state = makeBaseState({
+      skills: [
+        makeBaseSkill({ id: "skill_code", name: "Systems Coding", totalXpEarned: 800 }),
+        makeBaseSkill({
+          id: "skill_fit",
+          name: "Fitness",
+          primaryAttribute: "vitality",
+          totalXpEarned: 50,
+        }),
+      ],
+      dailyLogs: [
+        {
+          dayKey: "2026-12-01",
+          status: "disciplined",
+          winNote: "Coded 60m",
+          obstacleNote: "None",
+          disciplineRating: 5,
+          xpEarned: 100,
+          xpDecayed: 0,
+          completedCount: 3,
+          missedCount: 0,
+          judgedAt: "2026-12-01T23:55:00Z",
+        },
+        {
+          dayKey: "2026-12-02",
+          status: "partial",
+          winNote: "Did half",
+          obstacleNote: "Late-night scrolling on phone killed momentum",
+          disciplineRating: 2,
+          xpEarned: 40,
+          xpDecayed: 0,
+          completedCount: 1,
+          missedCount: 2,
+          judgedAt: "2026-12-02T23:55:00Z",
+        },
+        {
+          dayKey: "2026-12-03",
+          status: "missed",
+          winNote: "Tried",
+          obstacleNote: "Stuck watching YouTube and scrolling feeds",
+          disciplineRating: 1,
+          xpEarned: 0,
+          xpDecayed: 20,
+          completedCount: 0,
+          missedCount: 3,
+          judgedAt: "2026-12-03T23:55:00Z",
+        },
+      ],
+    });
+
+    const report = analyzeHabitPatterns(state);
+    expect(report.hasEnoughData).toBe(true);
+    expect(report.insights.find((i) => i.category === "trigger")?.headline).toContain(
+      "scrolling"
+    );
+    expect(report.insights.find((i) => i.category === "alignment")?.tone).toBe("warning");
+    expect(report.insights.every((i) => i.adjustment.length > 10)).toBe(true);
   });
 });
