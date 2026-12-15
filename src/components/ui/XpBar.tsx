@@ -8,8 +8,13 @@ interface XpBarProps {
   compact?: boolean;
 }
 
-export function XpBar({ current, target, status = "thriving", compact = false }: XpBarProps) {
-  const pct = Math.max(0, Math.min(100, Math.round((current / Math.max(1, target)) * 100)));
+export const XpBar = React.memo(function XpBar({
+  current,
+  target,
+  status = "thriving",
+  compact = false,
+}: XpBarProps) {
+  const ratio = Math.max(0, Math.min(1, current / Math.max(1, target)));
 
   const fillGradient =
     status === "decaying"
@@ -26,15 +31,19 @@ export function XpBar({ current, target, status = "thriving", compact = false }:
         }`}
       >
         <div
-          className={`h-full rounded-full bg-gradient-to-r ${fillGradient} transition-all duration-500`}
-          style={{ width: `${pct}%` }}
+          className={`h-full w-full origin-left rounded-full bg-gradient-to-r ${fillGradient} transition-transform duration-300`}
+          style={{ transform: `scaleX(${ratio})` }}
         />
       </div>
     </div>
   );
-}
+});
 
-export function SkillStatusBadge({ status }: { status: SkillStatus }) {
+export const SkillStatusBadge = React.memo(function SkillStatusBadge({
+  status,
+}: {
+  status: SkillStatus;
+}) {
   if (status === "thriving") {
     return (
       <span className="inline-flex items-center gap-1 rounded-full border border-verdant/35 bg-verdant/10 px-2 py-0.5 text-[11px] font-medium text-[#8ad195]">
@@ -62,4 +71,4 @@ export function SkillStatusBadge({ status }: { status: SkillStatus }) {
       Decaying
     </span>
   );
-}
+});

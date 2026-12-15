@@ -29,7 +29,7 @@ import { SkillIcon } from "@/components/ui/SkillIcon";
 import { SkillStatusBadge } from "@/components/ui/XpBar";
 import { ProofModal } from "@/components/quests/ProofModal";
 
-function useMidnightCountdown() {
+const MidnightCountdown = React.memo(function MidnightCountdown() {
   const [label, setLabel] = useState("--:--:--");
   useEffect(() => {
     function tick() {
@@ -46,8 +46,8 @@ function useMidnightCountdown() {
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, []);
-  return label;
-}
+  return <div className="font-mono-num text-xs font-semibold text-parchment">{label}</div>;
+});
 
 export default function TavernPage() {
   return (
@@ -65,7 +65,6 @@ function TavernContent() {
     createSideQuest,
     activateInnRest,
   } = useGame();
-  const countdown = useMidnightCountdown();
 
   const [activeProofQuest, setActiveProofQuest] = useState<Quest | null>(null);
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -168,9 +167,7 @@ function TavernContent() {
             <Clock className="h-4 w-4 text-amber-lantern" />
             <div>
               <div className="text-[10px] uppercase tracking-wider text-ash">Midnight Judgment</div>
-              <div className="font-mono-num text-xs font-semibold text-parchment">
-                {countdown}
-              </div>
+              <MidnightCountdown />
             </div>
           </div>
 
@@ -646,7 +643,7 @@ function TavernContent() {
 
       {/* Inn Rest Token Modal */}
       {showInnModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
           <TavernCard variant="scroll" rivets className="w-full max-w-md p-6">
             <div className="flex items-center gap-2.5">
               <Moon className="h-5 w-5 text-amber-lantern" />

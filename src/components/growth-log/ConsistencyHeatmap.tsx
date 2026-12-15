@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import type { HeatmapCell } from "@/lib/engine";
 
 const CELL_STYLES: Record<HeatmapCell["status"], string> = {
-  disciplined: "bg-verdant/85 border-verdant shadow-[0_0_8px_rgba(95,168,106,0.35)]",
+  disciplined: "bg-verdant/85 border-verdant",
   partial: "bg-amber-lantern/70 border-amber-lantern/80",
   missed: "bg-crimson/80 border-crimson",
   inn_rest: "bg-[#637fa8]/75 border-[#87a8d6]/70",
@@ -21,7 +21,11 @@ const STATUS_LABEL: Record<HeatmapCell["status"], string> = {
   empty: "Before Journey / No Log",
 };
 
-export function ConsistencyHeatmap({ cells }: { cells: HeatmapCell[] }) {
+export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
+  cells,
+}: {
+  cells: HeatmapCell[];
+}) {
   const [selected, setSelected] = useState<HeatmapCell | null>(
     cells.find((c) => c.status !== "empty") ?? cells[cells.length - 1] ?? null
   );
@@ -37,7 +41,7 @@ export function ConsistencyHeatmap({ cells }: { cells: HeatmapCell[] }) {
               type="button"
               onClick={() => setSelected(cell)}
               title={`${cell.dayKey}: ${STATUS_LABEL[cell.status]}`}
-              className={`aspect-square w-full rounded-[4px] border transition hover:scale-110 ${
+              className={`aspect-square w-full rounded-[4px] border transition-transform duration-150 hover:scale-110 ${
                 CELL_STYLES[cell.status]
               } ${isSelected ? "ring-2 ring-parchment/80" : ""}`}
             />
@@ -89,4 +93,4 @@ export function ConsistencyHeatmap({ cells }: { cells: HeatmapCell[] }) {
       )}
     </div>
   );
-}
+});

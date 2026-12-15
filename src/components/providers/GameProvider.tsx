@@ -224,25 +224,43 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setCloudEmail(null);
   }, []);
 
+  const contextValue = useMemo<GameContextValue>(
+    () => ({
+      state,
+      hydrated,
+      cloudAvailable,
+      cloudEmail,
+      saveCharacter,
+      loadSampleVeteran,
+      resetCharacter,
+      swearOath,
+      submitQuestProof,
+      createSideQuest,
+      activateInnRest,
+      settleEveningCampfire,
+      sendMagicLink,
+      signOutCloud,
+    }),
+    [
+      state,
+      hydrated,
+      cloudAvailable,
+      cloudEmail,
+      saveCharacter,
+      loadSampleVeteran,
+      resetCharacter,
+      swearOath,
+      submitQuestProof,
+      createSideQuest,
+      activateInnRest,
+      settleEveningCampfire,
+      sendMagicLink,
+      signOutCloud,
+    ]
+  );
+
   return (
-    <GameContext.Provider
-      value={{
-        state,
-        hydrated,
-        cloudAvailable,
-        cloudEmail,
-        saveCharacter,
-        loadSampleVeteran,
-        resetCharacter,
-        swearOath,
-        submitQuestProof,
-        createSideQuest,
-        activateInnRest,
-        settleEveningCampfire,
-        sendMagicLink,
-        signOutCloud,
-      }}
-    >
+    <GameContext.Provider value={contextValue}>
       {children}
     </GameContext.Provider>
   );

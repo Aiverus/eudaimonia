@@ -17,7 +17,7 @@ export interface RadarDatum {
   now: number;
 }
 
-export function AttributeRadarChart({
+export const AttributeRadarChart = React.memo(function AttributeRadarChart({
   data,
   showDay1Overlay = false,
   height = 280,
@@ -50,6 +50,7 @@ export function AttributeRadarChart({
               fill="#a89c8a"
               fillOpacity={0.14}
               strokeWidth={1.5}
+              isAnimationActive={false}
             />
           )}
           <Radar
@@ -59,6 +60,7 @@ export function AttributeRadarChart({
             fill="#f5a623"
             fillOpacity={0.28}
             strokeWidth={2.2}
+            isAnimationActive={false}
           />
           <Tooltip
             contentStyle={{
@@ -73,4 +75,4 @@ export function AttributeRadarChart({
       </ResponsiveContainer>
     </div>
   );
-}
+});

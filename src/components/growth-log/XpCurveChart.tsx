@@ -12,7 +12,11 @@ import {
 } from "recharts";
 import type { XpSeriesPoint } from "@/lib/engine";
 
-export function XpCurveChart({ data }: { data: XpSeriesPoint[] }) {
+export const XpCurveChart = React.memo(function XpCurveChart({
+  data,
+}: {
+  data: XpSeriesPoint[];
+}) {
   return (
     <div className="h-60 w-full">
       <ResponsiveContainer width="100%" height="100%">
@@ -55,6 +59,7 @@ export function XpCurveChart({ data }: { data: XpSeriesPoint[] }) {
             stroke="#f5a623"
             strokeWidth={2}
             fill="url(#xpGainFill)"
+            isAnimationActive={false}
           />
           <Area
             type="monotone"
@@ -63,9 +68,10 @@ export function XpCurveChart({ data }: { data: XpSeriesPoint[] }) {
             stroke="#c84b31"
             strokeWidth={2}
             fill="url(#xpDecayFill)"
+            isAnimationActive={false}
           />
         </AreaChart>
       </ResponsiveContainer>
     </div>
   );
-}
+});

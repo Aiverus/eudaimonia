@@ -24,7 +24,8 @@ export default function LandingPage() {
   }
 
   return (
-    <div className="relative z-10 mx-auto flex min-h-screen max-w-5xl flex-col justify-between px-4 py-8 sm:px-6 lg:px-8">
+    <div className="relative z-10 h-dvh w-full overflow-y-auto overscroll-y-contain">
+    <div className="mx-auto flex min-h-full max-w-5xl flex-col justify-between px-4 py-8 sm:px-6 lg:px-8">
       {/* Top Bar */}
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -158,8 +159,9 @@ export default function LandingPage() {
 
       <footer className="flex flex-col items-center justify-between gap-2 border-t border-gold/15 pt-5 text-xs text-ash sm:flex-row">
         <span>Eudaimonia • Crafted for disciplined flourishing</span>
-        <span>Works offline in Guest Mode • Cloud sync & AI ready</span>
+        <span>Works offline in Guest Mode • Cloud sync &amp; AI ready</span>
       </footer>
+    </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ArrowUpRight,
   Crown,
@@ -36,11 +36,11 @@ function GrowthLogContent() {
   const { state } = useGame();
   const [filter, setFilter] = useState<HistoryFilter>("all");
 
-  if (!state) return null;
+  const comparison = useMemo(() => (state ? computeThenVsNow(state) : null), [state]);
+  const xpSeries = useMemo(() => (state ? buildXpHistorySeries(state, 14) : []), [state]);
+  const heatmap = useMemo(() => (state ? buildConsistencyHeatmap(state, 56) : []), [state]);
 
-  const comparison = computeThenVsNow(state);
-  const xpSeries = buildXpHistorySeries(state, 14);
-  const heatmap = buildConsistencyHeatmap(state, 56);
+  if (!state || !comparison) return null;
 
   const completedProofs = state.quests
     .filter((q) => q.status === "completed" && q.proofText)

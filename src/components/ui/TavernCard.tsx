@@ -16,10 +16,10 @@ const VARIANT_CLASS: Record<CardVariant, string> = {
 };
 
 /**
- * Balanced realistic RPG surface: fine tactile grain + darkened inner corners
- * + optional delicate antique-brass corner filigree/rivets.
+ * Balanced realistic RPG surface with layout/paint containment,
+ * static cached grain texture (zero SVG filter cost), and optional brass corner filigree.
  */
-export function TavernCard({
+export const TavernCard = React.memo(function TavernCard({
   variant = "wood",
   rivets = false,
   scrollTrim = false,
@@ -29,12 +29,12 @@ export function TavernCard({
 }: TavernCardProps) {
   return (
     <div
-      className={`rounded-xl overflow-hidden ${VARIANT_CLASS[variant]} ${className}`}
+      className={`rounded-xl overflow-hidden [contain:layout_paint] ${VARIANT_CLASS[variant]} ${className}`}
       {...rest}
     >
-      {/* Subtle organic parchment/wood grain texture */}
+      {/* Pre-baked static grain tile */}
       <div
-        className="tactile-grain pointer-events-none absolute inset-0 rounded-xl opacity-80"
+        className="tactile-grain pointer-events-none absolute inset-0 rounded-xl"
         aria-hidden="true"
       />
 
@@ -48,7 +48,7 @@ export function TavernCard({
         </div>
       )}
 
-      {/* Optional worn scroll top/bottom aged trim edge */}
+      {/* Optional worn scroll top aged trim edge */}
       {scrollTrim && (
         <div className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-gold/45 to-transparent" />
       )}
@@ -56,4 +56,4 @@ export function TavernCard({
       <div className="relative z-10">{children}</div>
     </div>
   );
-}
+});

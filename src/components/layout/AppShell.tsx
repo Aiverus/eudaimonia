@@ -47,12 +47,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!hydrated) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="relative z-10 flex h-dvh items-center justify-center">
         <div className="flex flex-col items-center gap-3 text-ash">
           <img
             src="/brand/logo-hearth-laurel.jpg"
             alt="Eudaimonia"
-            className="h-14 w-14 rounded-xl border border-gold/40 shadow-lg"
+            className="h-14 w-14 rounded-xl border border-gold/40"
           />
           <p className="font-display text-sm tracking-widest uppercase text-gold/80">
             Kindling the Hearth...
@@ -64,7 +64,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!state) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-4">
+      <div className="relative z-10 flex h-dvh items-center justify-center p-4">
         <TavernCard variant="scroll" rivets className="max-w-md p-6 text-center">
           <img
             src="/brand/logo-hearth-laurel.jpg"
@@ -78,7 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
             <Link
               href="/onboarding"
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-amber-lantern to-ember px-4 py-2.5 text-sm font-semibold text-[#17110b] shadow-md transition hover:brightness-110"
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-amber-lantern to-ember px-4 py-2.5 text-sm font-semibold text-[#17110b] transition-opacity hover:opacity-90"
             >
               <Sparkles className="h-4 w-4" />
               Forge My Build
@@ -108,14 +108,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="relative z-10 min-h-screen pb-20 lg:flex lg:pb-0">
-      {/* Desktop Left Tavern Rail */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-68 lg:shrink-0 lg:flex-col lg:border-r lg:border-gold/15 lg:bg-[#171310]/90 lg:px-4 lg:py-5 lg:backdrop-blur-md">
+    /* True Fixed Viewport Shell: sidebar, header, and mobile bottom bar stay strictly fixed; only <main> scrolls */
+    <div className="relative z-10 flex h-dvh w-full flex-col overflow-hidden lg:flex-row">
+      {/* Desktop Fixed Left Tavern Rail (zero backdrop-blur, zero sticky jitter) */}
+      <aside className="hidden lg:flex lg:h-full lg:w-68 lg:shrink-0 lg:flex-col lg:border-r lg:border-gold/18 lg:bg-[#16120f] lg:px-4 lg:py-5">
         <Link href="/tavern" className="flex items-center gap-3 px-2">
           <img
             src="/brand/logo-hearth-laurel.jpg"
             alt="Eudaimonia Crest"
-            className="h-10 w-10 rounded-lg border border-gold/40 shadow-md"
+            className="h-10 w-10 rounded-lg border border-gold/40"
           />
           <div>
             <div className="font-display text-base font-semibold tracking-wide text-parchment">
@@ -126,7 +127,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Link>
 
         {/* Character Mini Banner */}
-        <div className="mt-5 rounded-xl border border-gold/20 bg-[#201a15]/85 p-3 shadow-inner">
+        <div className="mt-5 rounded-xl border border-gold/20 bg-[#1f1914] p-3">
           <div className="flex items-center justify-between">
             <span className="truncate text-sm font-semibold text-parchment">
               {state.displayName}
@@ -153,16 +154,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        <nav className="mt-5 flex flex-1 flex-col gap-1">
+        <nav className="mt-5 flex flex-1 flex-col gap-1 overflow-y-auto">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
             return (
               <Link
                 key={href}
                 href={href}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                   active
-                    ? "border border-gold/30 bg-gradient-to-r from-amber-lantern/15 to-transparent text-amber-lantern shadow-sm"
+                    ? "border border-gold/30 bg-gradient-to-r from-amber-lantern/15 to-transparent text-amber-lantern"
                     : "border border-transparent text-ash hover:bg-white/[0.03] hover:text-parchment"
                 }`}
               >
@@ -183,7 +184,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => setShowAccountModal(true)}
-            className="flex w-full items-center justify-between rounded-lg border border-gold/20 bg-[#1e1813] px-3 py-2 text-xs text-parchment/90 transition hover:border-gold/45"
+            className="flex w-full items-center justify-between rounded-lg border border-gold/20 bg-[#1e1813] px-3 py-2 text-xs text-parchment/90 transition-colors hover:border-gold/45"
           >
             <span className="inline-flex items-center gap-2">
               <Cloud className="h-3.5 w-3.5 text-gold" />
@@ -194,65 +195,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile Top Lantern Header */}
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-gold/15 bg-[#15110e]/92 px-4 py-3 backdrop-blur-md lg:hidden">
-          <Link href="/tavern" className="flex items-center gap-2.5">
-            <img
-              src="/brand/logo-hearth-laurel.jpg"
-              alt="Eudaimonia"
-              className="h-8 w-8 rounded-lg border border-gold/40"
-            />
-            <div>
-              <div className="font-display text-sm font-semibold tracking-wide text-parchment">
-                EUDAIMONIA
-              </div>
-              <div className="font-mono-num text-[11px] text-ash">
-                Lv.{charLevel} • {state.currentDayKey}
-              </div>
+      {/* Mobile Fixed Top Header (solid dark walnut, zero backdrop-blur) */}
+      <header className="flex shrink-0 items-center justify-between border-b border-gold/18 bg-[#15110e] px-4 py-3 lg:hidden">
+        <Link href="/tavern" className="flex items-center gap-2.5">
+          <img
+            src="/brand/logo-hearth-laurel.jpg"
+            alt="Eudaimonia"
+            className="h-8 w-8 rounded-lg border border-gold/40"
+          />
+          <div>
+            <div className="font-display text-sm font-semibold tracking-wide text-parchment">
+              EUDAIMONIA
             </div>
-          </Link>
-
-          <div className="flex items-center gap-2">
-            {state.punishmentLocked && (
-              <Link
-                href="/tavern"
-                className="inline-flex items-center gap-1 rounded-full border border-crimson/50 bg-crimson/20 px-2 py-1 text-[11px] font-semibold text-[#ff9b87]"
-              >
-                <ShieldAlert className="h-3 w-3" />
-                Locked
-              </Link>
-            )}
-            <span className="font-mono-num inline-flex items-center gap-1 rounded-full border border-gold/25 bg-[#221c17] px-2.5 py-1 text-xs text-parchment">
-              <Flame className="h-3.5 w-3.5 text-ember" />
-              {state.disciplinedStreak}d
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowAccountModal(true)}
-              className="rounded-lg border border-gold/25 bg-[#221c17] p-1.5 text-gold"
-              aria-label="Account & Cloud Sync"
-            >
-              <Cloud className="h-4 w-4" />
-            </button>
+            <div className="font-mono-num text-[11px] text-ash">
+              Lv.{charLevel} • {state.currentDayKey}
+            </div>
           </div>
-        </header>
+        </Link>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <div className="flex items-center gap-2">
+          {state.punishmentLocked && (
+            <Link
+              href="/tavern"
+              className="inline-flex items-center gap-1 rounded-full border border-crimson/50 bg-crimson/20 px-2 py-1 text-[11px] font-semibold text-[#ff9b87]"
+            >
+              <ShieldAlert className="h-3 w-3" />
+              Locked
+            </Link>
+          )}
+          <span className="font-mono-num inline-flex items-center gap-1 rounded-full border border-gold/25 bg-[#221c17] px-2.5 py-1 text-xs text-parchment">
+            <Flame className="h-3.5 w-3.5 text-ember" />
+            {state.disciplinedStreak}d
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowAccountModal(true)}
+            className="rounded-lg border border-gold/25 bg-[#221c17] p-1.5 text-gold"
+            aria-label="Account & Cloud Sync"
+          >
+            <Cloud className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Dedicated Scrollable Main Content Viewport (isolated containment, zero overscroll bleed) */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [contain:layout_style]">
+        <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {children}
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-around border-t border-gold/20 bg-[#15110e]/95 px-2 py-2 backdrop-blur-md lg:hidden">
+      {/* Mobile Fixed Bottom Tab Bar (zero backdrop-blur, part of flex shell so it never overlaps or bounces) */}
+      <nav className="flex shrink-0 items-center justify-around border-t border-gold/20 bg-[#15110e] px-2 py-2 lg:hidden">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
           return (
             <Link
               key={href}
               href={href}
-              className={`flex flex-col items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-medium transition ${
+              className={`flex flex-col items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors ${
                 active ? "text-amber-lantern" : "text-ash hover:text-parchment"
               }`}
             >
@@ -265,12 +266,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Account / Cloud Sync / Reset Modal */}
       {showAccountModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
           <TavernCard variant="scroll" rivets className="w-full max-w-md p-6">
             <div className="flex items-start justify-between">
               <div>
                 <h2 className="font-display text-lg text-parchment">
-                  Tavern Ledger & Cloud Sync
+                  Tavern Ledger &amp; Cloud Sync
                 </h2>
                 <p className="mt-1 text-xs text-ash">
                   {cloudEmail
@@ -320,13 +321,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="submit"
                   disabled={authBusy}
-                  className="w-full rounded-lg bg-gradient-to-b from-amber-lantern to-ember px-4 py-2 text-sm font-semibold text-[#17110b] transition hover:brightness-110 disabled:opacity-60"
+                  className="w-full rounded-lg bg-gradient-to-b from-amber-lantern to-ember px-4 py-2 text-sm font-semibold text-[#17110b] transition-opacity hover:opacity-90 disabled:opacity-60"
                 >
                   {authBusy ? "Sending..." : "Send Magic Sign-In Link"}
                 </button>
                 {!cloudAvailable && (
                   <p className="text-[11px] text-ash">
-                    Tip: Add <code className="text-gold">NEXT_PUBLIC_SUPABASE_URL</code> &{" "}
+                    Tip: Add <code className="text-gold">NEXT_PUBLIC_SUPABASE_URL</code> &amp;{" "}
                     <code className="text-gold">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> to{" "}
                     <code className="text-gold">.env.local</code> (schema ready in{" "}
                     <code className="text-gold">supabase/schema.sql</code>).

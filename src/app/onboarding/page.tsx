@@ -151,7 +151,7 @@ export default function OnboardingPage() {
           {[1, 2, 3, 4].map((num) => (
             <span
               key={num}
-              className={`h-1.5 rounded-full transition-all ${
+              className={`h-1.5 rounded-full transition-colors duration-200 ${
                 step === num
                   ? "w-7 bg-amber-lantern"
                   : step > num

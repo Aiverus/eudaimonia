@@ -37,7 +37,8 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="tavern-atmosphere font-sans antialiased text-parchment selection:bg-amber-lantern/30 selection:text-parchment">
+      <body className="font-sans antialiased text-parchment selection:bg-amber-lantern/30 selection:text-parchment">
+        <div className="tavern-backdrop" aria-hidden="true" />
         <div className="tavern-vignette" aria-hidden="true" />
         <GameProvider>{children}</GameProvider>
       </body>

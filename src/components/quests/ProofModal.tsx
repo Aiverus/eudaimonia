@@ -57,7 +57,7 @@ export function ProofModal({ quest, skill, onClose, onSubmit }: ProofModalProps)
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
       <TavernCard
         variant={isPunishment ? "crimson" : isBoss ? "ember" : "scroll"}
         rivets

@@ -91,8 +91,11 @@ function SkillTreeContent() {
                   </div>
                   <div className="xp-track h-2 w-full overflow-hidden rounded-full">
                     <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{ width: `${score}%`, backgroundColor: meta.color }}
+                      className="h-full w-full origin-left rounded-full transition-transform duration-300"
+                      style={{
+                        transform: `scaleX(${Math.max(0, Math.min(1, score / 100))})`,
+                        backgroundColor: meta.color,
+                      }}
                     />
                   </div>
                 </div>
@@ -203,7 +206,7 @@ function SkillTreeContent() {
                     isDone
                       ? "border-verdant bg-verdant/20 text-verdant"
                       : isActive
-                      ? "border-amber-lantern bg-amber-lantern/20 text-amber-lantern shadow-[0_0_16px_rgba(245,166,35,0.45)]"
+                      ? "border-amber-lantern bg-amber-lantern/20 text-amber-lantern"
                       : "border-gold/25 bg-[#16120f] text-ash/60"
                   }`}
                 >
