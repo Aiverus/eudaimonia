@@ -15,8 +15,36 @@ function extractJsonObject(raw: string): unknown {
   return JSON.parse(cleaned);
 }
 
+async function callGeminiEndpoint(
+  url: string,
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string
+): Promise<string | null> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
+    body: JSON.stringify({
+      systemInstruction: { role: "system", parts: [{ text: systemPrompt }] },
+      contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        temperature: 0.7,
+      },
+    }),
+  });
+
+  if (!res.ok) return null;
+  const json = await res.json();
+  return json?.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
+}
+
 /**
- * Calls Gemini API or OpenAI API if configured in environment variables.
+ * Calls Gemini API (supports both Vertex AI Express Mode `AQ.` keys and Google AI Studio `AIza` keys)
+ * or OpenAI API if configured in environment variables.
  * Returns null if no key is configured or if the call fails validation (allowing clean fallback).
  */
 export async function callStructuredLlm<T>({
@@ -28,39 +56,32 @@ export async function callStructuredLlm<T>({
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
 
   if (geminiKey) {
-    try {
-      const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          model
-        )}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              temperature: 0.7,
-            },
-          }),
-        }
-      );
+    const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+    const isVertexExpress = geminiKey.startsWith("AQ.");
 
-      if (res.ok) {
-        const json = await res.json();
-        const text: string | undefined =
-          json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(
+      model
+    )}:generateContent`;
+    const studioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent`;
+
+    const orderedUrls = isVertexExpress
+      ? [vertexUrl, studioUrl]
+      : [studioUrl, vertexUrl];
+
+    for (const url of orderedUrls) {
+      try {
+        const text = await callGeminiEndpoint(url, geminiKey, systemPrompt, userPrompt);
         if (text) {
           const parsed = schema.safeParse(extractJsonObject(text));
           if (parsed.success) {
             return { data: parsed.data, provider: "gemini" };
           }
         }
+      } catch {
+        // Try next endpoint or fall through
       }
-    } catch {
-      // Fall through to OpenAI or deterministic fallback
     }
   }
 
