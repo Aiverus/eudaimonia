@@ -11,6 +11,7 @@ import {
   getSkillStatus,
   runMidnightJudgment,
   scheduleInnRest,
+  settleOverdueDays,
   swearMorningOath,
   xpToNextLevel,
 } from "./index";
@@ -333,5 +334,109 @@ describe("Eudaimonia Pure RPG Engine", () => {
     );
     expect(report.insights.find((i) => i.category === "alignment")?.tone).toBe("warning");
     expect(report.insights.every((i) => i.adjustment.length > 10)).toBe(true);
+  });
+
+  it("does not decay skills that have no quest to practice them", () => {
+    const state = makeBaseState({
+      skills: [
+        makeBaseSkill(),
+        makeBaseSkill({
+          id: "skill_idle",
+          name: "Untrainable",
+          level: 2,
+          currentXp: 50,
+          lastPracticedDate: "2026-11-01",
+        }),
+      ],
+    });
+    const judged = runMidnightJudgment(state);
+    const idle = judged.state.skills.find((s) => s.id === "skill_idle")!;
+    expect(idle.level).toBe(2);
+    expect(idle.currentXp).toBe(50);
+  });
+
+  it("a Rest Shield day freezes the decay clock", () => {
+    const state = makeBaseState({
+      innRestScheduledForDayKey: "2026-12-01",
+      skills: [makeBaseSkill({ level: 2, currentXp: 80, lastPracticedDate: "2026-11-28" })],
+    });
+    const judged = runMidnightJudgment(state);
+    expect(judged.summary.xpDecayed).toBe(0);
+    expect(judged.state.skills[0].lastPracticedDate).toBe("2026-11-29");
+    expect(judged.state.innRestScheduledForDayKey).toBeUndefined();
+  });
+
+  it("refuses to schedule a second Rest Shield while one is pending", () => {
+    const state = makeBaseState({ innRestTokens: 2 });
+    const first = scheduleInnRest(state, "2026-12-02");
+    expect(first.error).toBeUndefined();
+    const second = scheduleInnRest(first.state, "2026-12-03");
+    expect(second.error).toContain("already scheduled");
+    expect(second.state.innRestTokens).toBe(1);
+  });
+
+  it("counts Boss/Weekly XP in the day's earned total", () => {
+    const state = makeBaseState();
+    const withBoss = completeQuest(state, "q_boss_1", {
+      proofText: "Shipped the whole capstone with tests, docs and a recorded demo.",
+    }).state;
+    const judged = runMidnightJudgment(withBoss);
+    expect(judged.summary.xpEarnedToday).toBe(300);
+  });
+
+  it("renews the weekly challenge once its week has elapsed", () => {
+    const weekly = {
+      id: "q_week_old",
+      type: "weekly" as const,
+      title: "Weekly stretch",
+      description: "Do a hard thing",
+      skillId: "skill_code",
+      xpReward: 110,
+      difficulty: "hard" as const,
+      status: "pending" as const,
+      dueDate: "2026-12-01",
+      chapterIndex: 1,
+      createdAt: "2026-11-25T00:00:00.000Z",
+    };
+    const base = makeBaseState();
+    const state = { ...base, quests: [...base.quests, weekly] };
+    const judged = runMidnightJudgment(state);
+    const weeklies = judged.state.quests.filter((q) => q.type === "weekly");
+    expect(weeklies.find((q) => q.id === "q_week_old")?.status).toBe("missed");
+    const fresh = weeklies.find((q) => q.id === "q_week_2026-12-02");
+    expect(fresh?.status).toBe("pending");
+    expect(fresh?.dueDate).toBe("2026-12-08");
+  });
+
+  it("unlocking a chapter resets new skills' decay clock and adds a daily for them", () => {
+    const state = makeBaseState({
+      skills: [
+        makeBaseSkill(),
+        makeBaseSkill({
+          id: "skill_focus",
+          name: "Monk Focus",
+          chapterIndex: 2,
+          lastPracticedDate: "2026-06-01",
+        }),
+      ],
+    });
+    const after = completeQuest(state, "q_boss_1", {
+      proofText: "Shipped the whole capstone with tests, docs and a recorded demo.",
+    }).state;
+    expect(after.activeChapterIndex).toBe(2);
+    const focus = after.skills.find((s) => s.id === "skill_focus")!;
+    expect(focus.lastPracticedDate).toBe("2026-12-01");
+    expect(after.dailyTemplates.some((t) => t.skillId === "skill_focus")).toBe(true);
+  });
+
+  it("auto-settles overdue days, with a penalty-free first day", () => {
+    const state = makeBaseState();
+    const { state: settled, summaries } = settleOverdueDays(state, "2026-12-04");
+    expect(summaries).toHaveLength(3);
+    expect(summaries[0].innRestProtected).toBe(true); // Day 1 grace
+    expect(summaries[0].punishmentTriggered).toBe(false);
+    expect(summaries[1].punishmentTriggered).toBe(true); // Day 2 missed
+    expect(settled.currentDayKey).toBe("2026-12-04");
+    expect(settled.punishmentLocked).toBe(true);
   });
 });

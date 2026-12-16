@@ -52,12 +52,17 @@ export interface DecayResult {
  * Applies one day of hardcore skill decay during Midnight Judgment.
  * Active skills neglected beyond decayGraceDays lose 12% of their current level bar (min 15 XP)
  * and can de-level if XP drops below 0 while above Level 1.
+ *
+ * `practiceableSkillIds` (optional) restricts decay to skills the player actually has a recurring
+ * way to practice (a daily template or weekly challenge). Skills with no quest attached can't be
+ * trained, so they must not decay.
  */
 export function applyDailyDecay(
   skills: Skill[],
   activeChapterIndex: number,
   judgedDayKey: string,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  practiceableSkillIds?: Set<string>
 ): DecayResult {
   let totalXpDecayed = 0;
   const deLeveledSkills: string[] = [];
@@ -66,6 +71,10 @@ export function applyDailyDecay(
   const updatedSkills = skills.map((skill) => {
     // Only decay unlocked/active skills
     if (skill.chapterIndex > activeChapterIndex) {
+      return skill;
+    }
+
+    if (practiceableSkillIds && !practiceableSkillIds.has(skill.id)) {
       return skill;
     }
 

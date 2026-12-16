@@ -1,11 +1,21 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   addSideQuest,
   completeQuest,
+  getLocalTodayDayKey,
   runMidnightJudgment,
   scheduleInnRest,
+  settleOverdueDays,
   swearMorningOath,
   type CharacterState,
   type JudgmentSummary,
@@ -63,12 +73,25 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const cloudAdapter = useMemo(() => new SupabaseCloudAdapter(), []);
   const cloudAvailable = isSupabaseConfigured();
 
+  // Serializes cloud upserts so rapid quest completions never overwrite newer state out of order
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+  // Prevents stale overlapping auth syncs from overwriting fresher results
+  const syncSeqRef = useRef(0);
+
   const persist = useCallback(
-    async (next: CharacterState) => {
-      await guestAdapter.saveState(next);
-      if (cloudAvailable && cloudEmail) {
-        await cloudAdapter.saveState(next);
-      }
+    (next: CharacterState, emailOverride?: string | null) => {
+      const targetEmail = emailOverride !== undefined ? emailOverride : cloudEmail;
+      persistQueueRef.current = persistQueueRef.current
+        .then(async () => {
+          await guestAdapter.saveState(next);
+          if (cloudAvailable && targetEmail) {
+            await cloudAdapter.saveState(next);
+          }
+        })
+        .catch(() => {
+          // Never break the queue chain on transient storage errors
+        });
+      return persistQueueRef.current;
     },
     [guestAdapter, cloudAdapter, cloudAvailable, cloudEmail]
   );
@@ -77,24 +100,44 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const client = getSupabaseClient();
 
+    function applyOverdueSettlement(loaded: CharacterState): {
+      state: CharacterState;
+      changed: boolean;
+    } {
+      const todayKey = getLocalTodayDayKey();
+      if (loaded.currentDayKey >= todayKey) {
+        return { state: loaded, changed: false };
+      }
+      const { state: settled, summaries } = settleOverdueDays(loaded, todayKey);
+      return { state: settled, changed: summaries.length > 0 };
+    }
+
     async function syncUser(email: string | null) {
+      const seq = ++syncSeqRef.current;
       if (!active) return;
       setCloudEmail(email);
 
       if (email) {
         const cloudState = await cloudAdapter.loadState();
-        if (!active) return;
+        if (!active || seq !== syncSeqRef.current) return;
+
         if (cloudState) {
-          setState(cloudState);
-          await guestAdapter.saveState(cloudState);
+          const { state: settled, changed } = applyOverdueSettlement(cloudState);
+          setState(settled);
+          await guestAdapter.saveState(settled);
+          if (changed) {
+            await cloudAdapter.saveState(settled);
+          }
           setHydrated(true);
           return;
         }
+
         // First cloud sign-in: upload existing local guest character if present
         const local = await guestAdapter.loadState();
-        if (!active) return;
+        if (!active || seq !== syncSeqRef.current) return;
         if (local) {
-          const upgraded: CharacterState = { ...local, mode: "cloud" };
+          const { state: settled } = applyOverdueSettlement(local);
+          const upgraded: CharacterState = { ...settled, mode: "cloud" };
           setState(upgraded);
           await guestAdapter.saveState(upgraded);
           await cloudAdapter.saveState(upgraded);
@@ -104,26 +147,39 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
 
       const local = await guestAdapter.loadState();
-      if (active) {
-        setState(local);
-        setHydrated(true);
+      if (!active || seq !== syncSeqRef.current) return;
+      if (local) {
+        const { state: settled, changed } = applyOverdueSettlement(local);
+        setState(settled);
+        if (changed) {
+          await guestAdapter.saveState(settled);
+        }
+      } else {
+        setState(null);
       }
+      setHydrated(true);
     }
 
     async function init() {
       if (client) {
-        const {
-          data: { user },
-        } = await client.auth.getUser();
-        await syncUser(user?.email ?? null);
+        try {
+          const {
+            data: { user },
+          } = await client.auth.getUser();
+          await syncUser(user?.email ?? null);
+        } catch {
+          await syncUser(null);
+        }
       } else {
         await syncUser(null);
       }
     }
 
-    init();
+    void init();
 
-    const sub = client?.auth.onAuthStateChange((_event, session) => {
+    const sub = client?.auth.onAuthStateChange((event, session) => {
+      // Skip duplicate initial event handled by init()
+      if (event === "INITIAL_SESSION") return;
       void syncUser(session?.user?.email ?? null);
     });
 
@@ -148,10 +204,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const resetCharacter = useCallback(async () => {
     setState(null);
-    await guestAdapter.clearState();
-    if (cloudAvailable && cloudEmail) {
-      await cloudAdapter.clearState();
-    }
+    persistQueueRef.current = persistQueueRef.current
+      .then(async () => {
+        await guestAdapter.clearState();
+        if (cloudAvailable && cloudEmail) {
+          await cloudAdapter.clearState();
+        }
+      })
+      .catch(() => {});
+    await persistQueueRef.current;
   }, [guestAdapter, cloudAdapter, cloudAvailable, cloudEmail]);
 
   const swearOath = useCallback(() => {
@@ -219,37 +280,40 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [state, saveCharacter]
   );
 
-  const sendMagicLink = useCallback(
-    async (email: string) => {
-      const client = getSupabaseClient();
-      if (!client) {
-        return {
-          ok: false,
-          message:
-            "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Cloud Sync.",
-        };
-      }
-      const { error } = await client.auth.signInWithOtp({
-        email,
-        options: {
-          emailRedirectTo: typeof window !== "undefined" ? `${window.location.origin}/tavern` : undefined,
-        },
-      });
-      if (error) return { ok: false, message: error.message };
+  const sendMagicLink = useCallback(async (email: string) => {
+    const client = getSupabaseClient();
+    if (!client) {
       return {
-        ok: true,
-        message: "Magic link sent! Open your inbox to sync your Guest progress to the cloud.",
+        ok: false,
+        message:
+          "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Cloud Sync.",
       };
-    },
-    []
-  );
+    }
+    const { error } = await client.auth.signInWithOtp({
+      email,
+      options: {
+        emailRedirectTo:
+          typeof window !== "undefined" ? `${window.location.origin}/tavern` : undefined,
+      },
+    });
+    if (error) return { ok: false, message: error.message };
+    return {
+      ok: true,
+      message: "Magic link sent! Open your inbox to sync your Guest progress to the cloud.",
+    };
+  }, []);
 
   const signOutCloud = useCallback(async () => {
     const client = getSupabaseClient();
     if (client) {
-      await client.auth.signOut();
+      try {
+        await client.auth.signOut();
+      } catch {
+        // Proceed with local sign-out even if network fails
+      }
     }
     setCloudEmail(null);
+    setState((prev) => (prev ? { ...prev, mode: "guest" } : prev));
   }, []);
 
   const contextValue = useMemo<GameContextValue>(
@@ -287,11 +351,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  return (
-    <GameContext.Provider value={contextValue}>
-      {children}
-    </GameContext.Provider>
-  );
+  return <GameContext.Provider value={contextValue}>{children}</GameContext.Provider>;
 }
 
 export function useGame() {

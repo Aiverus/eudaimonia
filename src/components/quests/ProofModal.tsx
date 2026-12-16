@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CheckCircle2, ImagePlus, Link2, ShieldAlert, X } from "lucide-react";
 import type { Quest, Skill } from "@/lib/engine";
 import { TavernCard } from "@/components/ui/TavernCard";
@@ -25,6 +25,14 @@ export function ProofModal({ quest, skill, onClose, onSubmit }: ProofModalProps)
   const isBoss = quest.type === "boss";
   const isPunishment = quest.type === "punishment";
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -44,9 +52,14 @@ export function ProofModal({ quest, skill, onClose, onSubmit }: ProofModalProps)
 
   function handleConfirm(e: React.FormEvent) {
     e.preventDefault();
+    const cleanedUrl = proofUrl.trim();
+    if (cleanedUrl && !/^https?:\/\//i.test(cleanedUrl)) {
+      setError("Deliverable link must start with https:// or http://");
+      return;
+    }
     const res = onSubmit({
       proofText,
-      proofUrl: proofUrl.trim() || undefined,
+      proofUrl: cleanedUrl || undefined,
       proofImageDataUrl,
     });
     if (!res.ok) {
@@ -57,7 +70,15 @@ export function ProofModal({ quest, skill, onClose, onSubmit }: ProofModalProps)
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={quest.title}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+    >
       <TavernCard
         variant={isPunishment ? "crimson" : isBoss ? "amber" : "elevated"}
         className="w-full max-w-lg p-6"

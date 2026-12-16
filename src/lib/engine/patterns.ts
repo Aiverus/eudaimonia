@@ -72,6 +72,11 @@ function isConsistentDay(log: DailyLog): boolean {
   return log.status === "disciplined" || log.status === "inn_rest";
 }
 
+function matchesKeyword(text: string, keyword: string): boolean {
+  // Word-start match so stems like "scroll" hit "scrolling" but "late" doesn't hit "chocolate".
+  return new RegExp(`\\b${keyword}`, "i").test(text);
+}
+
 /**
  * Pure deterministic Habit Pattern Recognition engine.
  * Surfaces obstacle triggers, day-of-week trends, 5-year vision alignment,
@@ -158,8 +163,8 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
   if (frictionLogs.length > 0) {
     const bucketCounts = TRIGGER_BUCKETS.map((bucket) => {
       const matches = frictionLogs.filter((log) => {
-        const text = log.obstacleNote.toLowerCase();
-        return bucket.keywords.some((kw) => text.includes(kw));
+        const text = log.obstacleNote;
+        return bucket.keywords.some((kw) => matchesKeyword(text, kw));
       });
       return { bucket, count: matches.length };
     }).sort((a, b) => b.count - a.count);
@@ -169,7 +174,7 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
       const missedWithTrigger = logs.filter(
         (l) =>
           (l.status === "partial" || l.status === "missed") &&
-          top.bucket.keywords.some((kw) => l.obstacleNote.toLowerCase().includes(kw))
+          top.bucket.keywords.some((kw) => matchesKeyword(l.obstacleNote, kw))
       ).length;
 
       insights.push({

@@ -372,7 +372,12 @@ export function FutureProjectionFlow({ isResetFlow = false }: { isResetFlow?: bo
                               key={cat}
                               type="button"
                               onClick={() =>
-                                setBoundaries((p) => ({ ...p, [cat]: !p[cat] }))
+                                setBoundaries((p) => {
+                                  const next = { ...p, [cat]: !p[cat] };
+                                  // Keep at least one accountability category active
+                                  if (!next.focus && !next.physical && !next.social) return p;
+                                  return next;
+                                })
                               }
                               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs capitalize transition-colors ${
                                 boundaries[cat]

@@ -45,22 +45,32 @@ Comfort Boundaries: physical=${input.comfortBoundaries.physical}, social=${input
     });
 
     if (llmResult) {
-      // Ensure all referenced skillIds exist in skills
-      const validIds = new Set(llmResult.data.skills.map((s) => s.id));
-      const fallbackId = llmResult.data.skills[0].id;
+      // Ensure unique skill IDs, sequential 1..N chapter indices, and valid skill references
+      const seenSkillIds = new Set<string>();
+      const skills = llmResult.data.skills.map((s, idx) => {
+        const baseId = s.id.trim() || `skill_${idx + 1}`;
+        const uniqueId = seenSkillIds.has(baseId) ? `${baseId}_${idx + 1}` : baseId;
+        seenSkillIds.add(uniqueId);
+        return { ...s, id: uniqueId };
+      });
+      const fallbackId = skills[0].id;
+
       const sanitized = {
         ...llmResult.data,
-        chapters: llmResult.data.chapters.map((c) => ({
+        skills,
+        chapters: llmResult.data.chapters.map((c, idx) => ({
           ...c,
-          bossSkillId: validIds.has(c.bossSkillId) ? c.bossSkillId : fallbackId,
+          index: idx + 1,
+          bossSkillId: seenSkillIds.has(c.bossSkillId) ? c.bossSkillId : fallbackId,
         })),
-        dailyTemplates: llmResult.data.dailyTemplates.map((d) => ({
+        dailyTemplates: llmResult.data.dailyTemplates.map((d, idx) => ({
           ...d,
-          skillId: validIds.has(d.skillId) ? d.skillId : fallbackId,
+          id: d.id.trim() || `tpl_${idx + 1}`,
+          skillId: seenSkillIds.has(d.skillId) ? d.skillId : fallbackId,
         })),
         weeklyChallenge: {
           ...llmResult.data.weeklyChallenge,
-          skillId: validIds.has(llmResult.data.weeklyChallenge.skillId)
+          skillId: seenSkillIds.has(llmResult.data.weeklyChallenge.skillId)
             ? llmResult.data.weeklyChallenge.skillId
             : fallbackId,
         },

@@ -151,10 +151,11 @@ export function buildXpHistorySeries(
   const points: XpSeriesPoint[] = [];
   let runningNet = 0;
 
-  // Compute live XP earned on currentDayKey (not yet judged)
-  const liveTodayXp = state.quests
-    .filter((q) => q.status === "completed" && q.dueDate === state.currentDayKey)
-    .reduce((sum, q) => sum + q.xpReward, 0);
+  // XP earned on the (not yet judged) current day comes from the event ledger so Boss/Weekly
+  // quests (whose dueDate is in the future) are counted too.
+  const liveTodayXp = state.events
+    .filter((e) => e.type === "xp_gain" && e.dayKey === state.currentDayKey)
+    .reduce((sum, e) => sum + Math.max(0, e.xpDelta ?? 0), 0);
 
   for (let i = 0; i < windowDays; i++) {
     const dk = addDaysToDayKey(startDay, i);

@@ -109,7 +109,8 @@ export type LedgerEventType =
   | "boss_defeated"
   | "inn_rest_earned"
   | "inn_rest_used"
-  | "chapter_unlocked";
+  | "chapter_unlocked"
+  | "oath_sworn";
 
 export interface LedgerEvent {
   id: string;

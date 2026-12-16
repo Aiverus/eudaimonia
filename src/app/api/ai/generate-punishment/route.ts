@@ -39,7 +39,11 @@ Exclusions to strictly respect: ${input.comfortBoundaries.exclusions || "None"}`
       schema: PunishmentResponseSchema,
     });
 
-    if (llmResult) {
+    const allowedSet = new Set<"focus" | "physical" | "social">(
+      allowedCategories.length > 0 ? allowedCategories : ["focus"]
+    );
+
+    if (llmResult && allowedSet.has(llmResult.data.category)) {
       return NextResponse.json({
         punishment: llmResult.data,
         provider: llmResult.provider,

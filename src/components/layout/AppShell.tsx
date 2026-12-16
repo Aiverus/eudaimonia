@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -41,6 +41,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [emailInput, setEmailInput] = useState("");
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+
+  useEffect(() => {
+    if (!showAccountModal) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setShowAccountModal(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showAccountModal]);
 
   if (!hydrated) {
     return (
@@ -245,7 +254,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Settings / Cloud Sync Modal */}
       {showAccountModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Account and Sync Settings"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowAccountModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+        >
           <TavernCard variant="elevated" className="w-full max-w-md p-6">
             <div className="flex items-start justify-between">
               <div>

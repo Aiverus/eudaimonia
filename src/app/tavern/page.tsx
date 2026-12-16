@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -70,6 +70,13 @@ function TodayContent() {
 
   const [activeProofQuest, setActiveProofQuest] = useState<Quest | null>(null);
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Progressive disclosure states (calm by default!)
   const [showCheckIn, setShowCheckIn] = useState(false);
@@ -118,15 +125,20 @@ function TodayContent() {
     (q) => q.type === "side" && q.dueDate === state.currentDayKey
   );
   const weeklyQuests = state.quests.filter(
-    (q) => q.type === "weekly" && q.chapterIndex <= state.activeChapterIndex
+    (q) =>
+      q.type === "weekly" &&
+      q.chapterIndex <= state.activeChapterIndex &&
+      q.status !== "missed" &&
+      q.dueDate >= state.currentDayKey
   );
   const activeBosses = state.quests.filter(
     (q) => q.type === "boss" && q.chapterIndex === state.activeChapterIndex
   );
 
   function showBanner(kind: "ok" | "err", text: string) {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ kind, text });
-    setTimeout(() => setToast(null), 4000);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
   }
 
   function handleAddSide(e: React.FormEvent) {
@@ -791,7 +803,15 @@ function TodayContent() {
 
       {/* Rest Shield (Inn Token) Modal */}
       {showInnModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rest Shield"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowInnModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+        >
           <TavernCard variant="elevated" className="w-full max-w-md p-6">
             <div className="flex items-center gap-2.5">
               <Moon className="h-5 w-5 text-amber-lantern" />

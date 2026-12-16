@@ -15,6 +15,8 @@ function extractJsonObject(raw: string): unknown {
   return JSON.parse(cleaned);
 }
 
+const LLM_TIMEOUT_MS = 14_000;
+
 async function callGeminiEndpoint(
   url: string,
   apiKey: string,
@@ -23,6 +25,7 @@ async function callGeminiEndpoint(
 ): Promise<string | null> {
   const res = await fetch(url, {
     method: "POST",
+    signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
     headers: {
       "Content-Type": "application/json",
       "x-goog-api-key": apiKey,
@@ -90,6 +93,7 @@ export async function callStructuredLlm<T>({
       const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
       const res = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
+        signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${openaiKey}`,
