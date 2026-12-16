@@ -3,6 +3,7 @@
 @theme inline {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-editorial: "Cormorant Garamond", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --color-tavern-bg: #0f0d0b;
@@ -26,8 +27,8 @@ html,
 body {
   background-color: #0f0d0b;
   color: #f5efe6;
-  height: 100%;
-  overflow-x: hidden;
+  min-height: 100%;
+  overflow-x: clip;
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
 }
@@ -108,9 +109,59 @@ body {
   letter-spacing: -0.02em;
 }
 
+.font-editorial {
+  font-family: var(--font-editorial);
+  letter-spacing: -0.025em;
+}
+
 .font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* GPU-composited 3D perspective stage for landing QuestOrbit */
+.orbit-stage {
+  perspective: 1200px;
+  perspective-origin: 50% 48%;
+  transform: translateZ(0);
+}
+
+.orbit-ring {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.orbit-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-style: preserve-3d;
+  backface-visibility: visible;
+  will-change: transform, opacity;
+}
+
+@keyframes scroll-cue-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate3d(0, 5px, 0);
+  }
+}
+
+.scroll-cue-anim {
+  animation: scroll-cue-pulse 2.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-cue-anim {
+    animation: none;
+  }
 }
 
 /* Subtle dark scrollbar */
