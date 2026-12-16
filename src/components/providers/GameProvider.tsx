@@ -75,22 +75,32 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    async function init() {
-      const client = getSupabaseClient();
-      if (client) {
-        const {
-          data: { user },
-        } = await client.auth.getUser();
-        if (active && user?.email) {
-          setCloudEmail(user.email);
-          const cloudState = await cloudAdapter.loadState();
-          if (cloudState) {
-            setState(cloudState);
-            await guestAdapter.saveState(cloudState);
-            setHydrated(true);
-            return;
-          }
+    const client = getSupabaseClient();
+
+    async function syncUser(email: string | null) {
+      if (!active) return;
+      setCloudEmail(email);
+
+      if (email) {
+        const cloudState = await cloudAdapter.loadState();
+        if (!active) return;
+        if (cloudState) {
+          setState(cloudState);
+          await guestAdapter.saveState(cloudState);
+          setHydrated(true);
+          return;
         }
+        // First cloud sign-in: upload existing local guest character if present
+        const local = await guestAdapter.loadState();
+        if (!active) return;
+        if (local) {
+          const upgraded: CharacterState = { ...local, mode: "cloud" };
+          setState(upgraded);
+          await guestAdapter.saveState(upgraded);
+          await cloudAdapter.saveState(upgraded);
+        }
+        setHydrated(true);
+        return;
       }
 
       const local = await guestAdapter.loadState();
@@ -99,9 +109,27 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         setHydrated(true);
       }
     }
+
+    async function init() {
+      if (client) {
+        const {
+          data: { user },
+        } = await client.auth.getUser();
+        await syncUser(user?.email ?? null);
+      } else {
+        await syncUser(null);
+      }
+    }
+
     init();
+
+    const sub = client?.auth.onAuthStateChange((_event, session) => {
+      void syncUser(session?.user?.email ?? null);
+    });
+
     return () => {
       active = false;
+      sub?.data.subscription.unsubscribe();
     };
   }, [cloudAdapter, guestAdapter]);
 
