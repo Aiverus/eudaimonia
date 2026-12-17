@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -30,6 +30,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { ProofModal } from "@/components/quests/ProofModal";
+import { QuestFocusTimer } from "@/components/quests/QuestFocusTimer";
 
 const MidnightCountdown = React.memo(function MidnightCountdown() {
   const [label, setLabel] = useState("--:--:--");
@@ -70,6 +71,9 @@ function TodayContent() {
   } = useGame();
 
   const [activeProofQuest, setActiveProofQuest] = useState<Quest | null>(null);
+  const handleTimerComplete = useCallback((quest: Quest) => {
+    setActiveProofQuest(quest);
+  }, []);
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -448,7 +452,7 @@ function TodayContent() {
             return (
               <div
                 key={quest.id}
-                className={`flex items-start gap-3.5 rounded-xl border p-4 transition-colors ${
+                className={`relative flex items-start gap-3.5 overflow-hidden rounded-xl border p-4 transition-colors ${
                   done
                     ? "border-verdant/25 bg-verdant/[0.05]"
                     : "border-white/[0.07] bg-[#120f0d] hover:border-white/15"
@@ -469,7 +473,7 @@ function TodayContent() {
                 </button>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       disabled={done}
@@ -480,9 +484,16 @@ function TodayContent() {
                     >
                       {quest.title}
                     </button>
-                    <span className="font-mono-num shrink-0 text-xs text-amber-lantern/90">
-                      +{quest.xpReward}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <QuestFocusTimer
+                        quest={quest}
+                        disabled={done}
+                        onTimerComplete={handleTimerComplete}
+                      />
+                      <span className="font-mono-num shrink-0 text-xs text-amber-lantern/90">
+                        +{quest.xpReward}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ash">
@@ -755,22 +766,29 @@ function TodayContent() {
                 return (
                   <div
                     key={q.id}
-                    className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-[#120f0d] px-3.5 py-2.5 text-xs"
+                    className="relative flex flex-wrap items-center justify-between gap-2 overflow-hidden rounded-xl border border-white/[0.07] bg-[#120f0d] px-3.5 py-2.5 text-xs"
                   >
                     <span className={done ? "text-ash line-through" : "text-parchment"}>
                       {q.title}
                     </span>
-                    {done ? (
-                      <CheckCircle2 className="h-4 w-4 text-verdant" />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setActiveProofQuest(q)}
-                        className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-parchment hover:border-amber-lantern"
-                      >
-                        Done (+{q.xpReward})
-                      </button>
-                    )}
+                    <div className="flex shrink-0 items-center gap-2">
+                      <QuestFocusTimer
+                        quest={q}
+                        disabled={done}
+                        onTimerComplete={handleTimerComplete}
+                      />
+                      {done ? (
+                        <CheckCircle2 className="h-4 w-4 text-verdant" />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setActiveProofQuest(q)}
+                          className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-parchment hover:border-amber-lantern"
+                        >
+                          Done (+{q.xpReward})
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
