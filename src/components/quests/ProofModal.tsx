@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2, ImagePlus, Link2, ShieldAlert, X } from "lucide-react";
 import type { Quest, Skill } from "@/lib/engine";
 import { TavernCard } from "@/components/ui/TavernCard";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 interface ProofModalProps {
   quest: Quest;
@@ -24,14 +25,6 @@ export function ProofModal({ quest, skill, onClose, onSubmit }: ProofModalProps)
 
   const isBoss = quest.type === "boss";
   const isPunishment = quest.type === "punishment";
-
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -70,18 +63,10 @@ export function ProofModal({ quest, skill, onClose, onSubmit }: ProofModalProps)
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={quest.title}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-    >
+    <ModalPortal onClose={onClose} ariaLabel={quest.title}>
       <TavernCard
         variant={isPunishment ? "crimson" : isBoss ? "amber" : "elevated"}
-        className="w-full max-w-lg p-6"
+        className="my-auto w-full max-w-lg p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -201,6 +186,6 @@ export function ProofModal({ quest, skill, onClose, onSubmit }: ProofModalProps)
           </div>
         </form>
       </TavernCard>
-    </div>
+    </ModalPortal>
   );
 }

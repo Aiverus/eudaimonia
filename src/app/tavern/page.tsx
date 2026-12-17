@@ -28,6 +28,7 @@ import {
 import { useGame } from "@/components/providers/GameProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { TavernCard } from "@/components/ui/TavernCard";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 import { ProofModal } from "@/components/quests/ProofModal";
 
 const MidnightCountdown = React.memo(function MidnightCountdown() {
@@ -803,16 +804,8 @@ function TodayContent() {
 
       {/* Rest Shield (Inn Token) Modal */}
       {showInnModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Rest Shield"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowInnModal(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-        >
-          <TavernCard variant="elevated" className="w-full max-w-md p-6">
+        <ModalPortal onClose={() => setShowInnModal(false)} ariaLabel="Rest Shield">
+          <TavernCard variant="elevated" className="my-auto w-full max-w-md p-6">
             <div className="flex items-center gap-2.5">
               <Moon className="h-5 w-5 text-amber-lantern" />
               <h2 className="font-display text-lg font-semibold text-parchment">Rest Shield</h2>
@@ -864,7 +857,7 @@ function TodayContent() {
               </button>
             </div>
           </TavernCard>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

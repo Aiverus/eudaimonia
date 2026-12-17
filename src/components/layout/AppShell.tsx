@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -17,6 +17,7 @@ import {
 import { useGame } from "@/components/providers/GameProvider";
 import { getOverallCharacterLevel } from "@/lib/engine";
 import { TavernCard } from "@/components/ui/TavernCard";
+import { ModalPortal } from "@/components/ui/ModalPortal";
 
 const NAV_ITEMS = [
   { href: "/tavern", label: "Today", icon: CheckSquare },
@@ -41,15 +42,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [emailInput, setEmailInput] = useState("");
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
-
-  useEffect(() => {
-    if (!showAccountModal) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setShowAccountModal(false);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showAccountModal]);
 
   if (!hydrated) {
     return (
@@ -226,7 +218,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Isolated Scrollable Main Viewport */}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [contain:layout_style]">
+      <div
+        data-app-scroll-container
+        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [contain:layout_style]"
+      >
         <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 lg:px-8 lg:py-9">
           {children}
         </main>
@@ -254,16 +249,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Settings / Cloud Sync Modal */}
       {showAccountModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Account and Sync Settings"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowAccountModal(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+        <ModalPortal
+          onClose={() => setShowAccountModal(false)}
+          ariaLabel="Account and Sync Settings"
         >
-          <TavernCard variant="elevated" className="w-full max-w-md p-6">
+          <TavernCard variant="elevated" className="my-auto w-full max-w-md p-6">
             <div className="flex items-start justify-between">
               <div>
                 <h2 className="font-display text-lg font-semibold text-parchment">
@@ -354,7 +344,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           </TavernCard>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );
