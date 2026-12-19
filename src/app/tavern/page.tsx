@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -43,6 +50,8 @@ import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { ProofModal } from "@/components/quests/ProofModal";
 import { QuestFocusTimer } from "@/components/quests/QuestFocusTimer";
+import { useStaggerReveal } from "@/lib/motion/useStaggerReveal";
+import { captureFlipRect, playFlipFromRect } from "@/lib/motion/flip";
 
 const CAPACITY_MODES: Array<{ mode: CapacityMode; label: string; factor: string }> = [
   { mode: "light", label: "Light", factor: "0.7×" },
@@ -51,7 +60,7 @@ const CAPACITY_MODES: Array<{ mode: CapacityMode; label: string; factor: string 
 ];
 
 const MidnightCountdown = React.memo(function MidnightCountdown({
-  className = "font-mono-num tabular-nums text-xs text-parchment",
+  className = "text-xs text-parchment",
 }: {
   className?: string;
 }) {
@@ -71,7 +80,11 @@ const MidnightCountdown = React.memo(function MidnightCountdown({
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, []);
-  return <span className={className}>{label}</span>;
+  return (
+    <span className={`eu-timer-readout eu-timer-readout--hms text-center ${className}`}>
+      {label}
+    </span>
+  );
 });
 
 export default function TodayPage() {
@@ -98,6 +111,62 @@ function TodayContent() {
   const handleTimerComplete = useCallback((quest: Quest) => {
     setActiveProofQuest(quest);
   }, []);
+
+  // Track ONLY the active running quest ID (never the 1s countdown tick)
+  const [activeTimerQuestId, setActiveTimerQuestId] = useState<string | null>(null);
+  const activeTimerQuestIdRef = useRef<string | null>(null);
+  activeTimerQuestIdRef.current = activeTimerQuestId;
+
+  const dailyListRef = useRef<HTMLDivElement | null>(null);
+  const questCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const pendingFlipRectsRef = useRef<Map<string, DOMRect> | null>(null);
+
+  const handleBeforeTimerStatusChange = useCallback(
+    (questId: string, nextActive: boolean, sourceCardEl: HTMLElement | null) => {
+      const currentActive = activeTimerQuestIdRef.current;
+      const willChange = nextActive
+        ? currentActive !== questId
+        : currentActive === questId;
+
+      if (!willChange) {
+        pendingFlipRectsRef.current = null;
+        return;
+      }
+
+      const rects = new Map<string, DOMRect>();
+      for (const [id, el] of questCardRefs.current.entries()) {
+        const rect = captureFlipRect(el);
+        if (rect) rects.set(id, rect);
+      }
+      if (sourceCardEl && !rects.has(questId)) {
+        const rect = captureFlipRect(sourceCardEl);
+        if (rect) rects.set(questId, rect);
+      }
+      pendingFlipRectsRef.current = rects.size > 0 ? rects : null;
+    },
+    []
+  );
+
+  const handleActiveQuestChange = useCallback((questId: string, isRunning: boolean) => {
+    setActiveTimerQuestId((prev) => {
+      if (isRunning) return prev === questId ? prev : questId;
+      return prev === questId ? null : prev;
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    const pending = pendingFlipRectsRef.current;
+    pendingFlipRectsRef.current = null;
+    if (!pending) return;
+
+    for (const [questId, firstRect] of pending.entries()) {
+      const targetEl = questCardRefs.current.get(questId) ?? null;
+      if (targetEl) {
+        playFlipFromRect(targetEl, firstRect, { duration: 420 });
+      }
+    }
+  }, [activeTimerQuestId]);
+
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -145,6 +214,17 @@ function TodayContent() {
     [state]
   );
 
+  const dailyRevealKey = useMemo(() => {
+    if (!state) return "";
+    const ids = state.quests
+      .filter((q) => q.type === "daily" && q.dueDate === todayKey)
+      .map((q) => q.id)
+      .join(",");
+    return `${todayKey}:${ids}`;
+  }, [state, todayKey]);
+
+  useStaggerReveal(dailyListRef, dailyRevealKey);
+
   if (!state || !timeBudget) return null;
 
   const isDayClosed = state.closedDayKey === todayKey;
@@ -182,6 +262,15 @@ function TodayContent() {
 
   const rerolledTodayIds = state.rerollsUsedByDay?.[todayKey] ?? [];
   const topRecalibration = recalibrationSuggestions[0] ?? null;
+
+  const indexedDailies = todaysDailies.map((quest, idx) => ({ quest, idx }));
+  const orderedDailies =
+    !isDayClosed && activeTimerQuestId
+      ? [
+          ...indexedDailies.filter((item) => item.quest.id === activeTimerQuestId),
+          ...indexedDailies.filter((item) => item.quest.id !== activeTimerQuestId),
+        ]
+      : indexedDailies;
 
   function showBanner(kind: "ok" | "err", text: string) {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -416,7 +505,7 @@ function TodayContent() {
               </div>
               <div className="mt-0.5 flex items-center justify-end gap-1.5">
                 <Clock className="h-3.5 w-3.5 text-amber-lantern" />
-                <MidnightCountdown className="font-mono-num tabular-nums text-sm font-semibold text-parchment" />
+                <MidnightCountdown className="text-sm font-semibold text-parchment" />
               </div>
             </div>
           </div>
@@ -675,19 +764,27 @@ function TodayContent() {
           </div>
         )}
 
-        {/* Clean GPU-transform progress bar */}
-        <div className="xp-track mt-4 h-1.5 w-full overflow-hidden rounded-full">
+        {/* Masked GPU clip-path progress bar */}
+        <div
+          role="progressbar"
+          aria-label="Daily focus completion"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progressRatio * 100)}
+          className="eu-progress-track mt-4 h-1.5 w-full"
+        >
           <div
-            className="h-full w-full origin-left rounded-full bg-amber-lantern transition-transform duration-300"
-            style={{ transform: `scaleX(${progressRatio})` }}
+            className="eu-progress-fill"
+            style={{ "--progress-ratio": progressRatio } as React.CSSProperties}
           />
         </div>
 
-        <div className="mt-5 space-y-2.5">
-          {todaysDailies.map((quest) => {
+        <div ref={dailyListRef} className="mt-5 space-y-2.5">
+          {orderedDailies.map(({ quest, idx }) => {
             const skill = skillMap.get(quest.skillId);
             const done = quest.status === "completed";
             const locked = done || isDayClosed;
+            const isFocused = !locked && activeTimerQuestId === quest.id;
             const skillStatus = skill ? getSkillStatus(skill, todayKey) : "thriving";
             const needsAttention = !done && (skillStatus === "rusty" || skillStatus === "decaying");
             const alreadyRerolled = Boolean(
@@ -697,12 +794,24 @@ function TodayContent() {
             return (
               <div
                 key={quest.id}
-                className={`relative flex items-start gap-3.5 overflow-hidden rounded-xl border p-4 transition-colors ${
-                  done
-                    ? "border-verdant/25 bg-verdant/[0.05]"
-                    : isDayClosed
-                    ? "border-white/[0.05] bg-[#120f0d]/70 opacity-70"
-                    : "border-white/[0.07] bg-[#120f0d] hover:border-white/15"
+                data-eu-reveal
+                data-quest-card={quest.id}
+                ref={(el) => {
+                  if (el) {
+                    questCardRefs.current.set(quest.id, el);
+                  } else {
+                    questCardRefs.current.delete(quest.id);
+                  }
+                }}
+                style={{ "--i": idx } as React.CSSProperties}
+                className={`eu-reveal-card relative flex items-start gap-3.5 rounded-xl ${
+                  isDayClosed
+                    ? "eu-card-elevate is-day-closed p-4"
+                    : isFocused
+                    ? "eu-card-elevate eu-card-active p-5"
+                    : done
+                    ? "border border-verdant/25 bg-verdant/[0.05] p-4"
+                    : "eu-card-elevate p-4"
                 }`}
               >
                 <button
@@ -715,6 +824,8 @@ function TodayContent() {
                       ? "border-verdant bg-verdant text-[#0f0d0b]"
                       : isDayClosed
                       ? "border-white/15 bg-transparent opacity-50"
+                      : isFocused
+                      ? "border-amber-lantern/70 bg-amber-lantern/10 hover:border-amber-lantern"
                       : "border-white/25 bg-transparent hover:border-amber-lantern"
                   }`}
                 >
@@ -722,6 +833,12 @@ function TodayContent() {
                 </button>
 
                 <div className="min-w-0 flex-1">
+                  {isFocused && (
+                    <div className="mb-1.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-amber-lantern">
+                      <span>Active Focus Session</span>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
@@ -732,6 +849,8 @@ function TodayContent() {
                           ? "text-ash line-through"
                           : isDayClosed
                           ? "text-ash"
+                          : isFocused
+                          ? "text-parchment hover:text-amber-lantern"
                           : "text-parchment hover:text-amber-lantern"
                       }`}
                     >
@@ -739,23 +858,28 @@ function TodayContent() {
                     </button>
                     <div className="flex shrink-0 items-center gap-2">
                       {!locked && !alreadyRerolled && (
-                        <button
-                          type="button"
-                          onClick={(e) => handleRerollQuest(e, quest.id)}
-                          title="Swap quest once today (1x/day)"
-                          aria-label={`Swap ${quest.title}`}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.07] bg-[#161310] text-ash transition-colors hover:border-white/20 hover:text-amber-lantern"
-                        >
-                          <RefreshCw className="h-3 w-3" />
-                        </button>
+                        <span className="eu-reveal-meta inline-flex">
+                          <button
+                            type="button"
+                            onClick={(e) => handleRerollQuest(e, quest.id)}
+                            title="Swap quest once today (1x/day)"
+                            aria-label={`Swap ${quest.title}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.07] bg-[#161310] text-ash transition-colors hover:border-white/20 hover:text-amber-lantern"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                          </button>
+                        </span>
                       )}
                       <QuestFocusTimer
                         quest={quest}
                         estimatedMinutes={quest.estimatedMinutes}
                         disabled={locked}
+                        controlsClassName="eu-reveal-meta"
                         onTimerComplete={handleTimerComplete}
+                        onBeforeStatusChange={handleBeforeTimerStatusChange}
+                        onActiveQuestChange={handleActiveQuestChange}
                       />
-                      <span className="font-mono-num tabular-nums min-w-[34px] shrink-0 text-right text-xs text-amber-lantern/90">
+                      <span className="eu-reveal-meta font-mono-num tabular-nums min-w-[34px] shrink-0 text-right text-xs text-amber-lantern/90">
                         +{quest.xpReward}
                       </span>
                     </div>
@@ -767,7 +891,7 @@ function TodayContent() {
                     </div>
                   )}
 
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ash">
+                  <div className="eu-reveal-meta mt-1 flex flex-wrap items-center gap-2 text-xs text-ash">
                     <span>{skill?.name}</span>
                     {alreadyRerolled && !done && (
                       <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] text-ash/80">
@@ -781,6 +905,21 @@ function TodayContent() {
                       </span>
                     )}
                   </div>
+
+                  {isFocused && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3 text-xs">
+                      <span className="text-ash">
+                        Stay with this single step until the bell, or log proof as soon as it&apos;s done.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveProofQuest(quest)}
+                        className="shrink-0 rounded-lg border border-amber-lantern/40 bg-amber-lantern/12 px-3 py-1 text-[11px] font-medium text-amber-lantern transition-colors hover:bg-amber-lantern hover:text-[#14100b]"
+                      >
+                        Log Proof
+                      </button>
+                    </div>
+                  )}
 
                   {done && quest.proofText && (
                     <p className="mt-2 text-xs italic text-ash">
@@ -796,7 +935,7 @@ function TodayContent() {
 
       {/* STEP 2 OF LINEAR FLOW: Inline Evening Check-In (hidden/locked once Day Closed) */}
       {!isDayClosed && (
-        <TavernCard variant="surface" className="overflow-hidden">
+        <TavernCard variant="surface">
           <button
             type="button"
             onClick={() => setShowCheckIn((v) => !v)}
@@ -966,12 +1105,19 @@ function TodayContent() {
                             {bossCriteria.totalCount} criteria met
                           </span>
                         </div>
-                        <div className="xp-track mt-1.5 h-1.5 w-full overflow-hidden rounded-full">
+                        <div
+                          role="progressbar"
+                          aria-label={`${boss.title} deliverable readiness`}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round((done ? 1 : bossRatio) * 100)}
+                          className="eu-progress-track mt-1.5 h-1.5 w-full"
+                        >
                           <div
-                            className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
-                              done || bossCriteria.allMet ? "bg-verdant" : "bg-amber-lantern"
-                            }`}
-                            style={{ transform: `scaleX(${done ? 1 : bossRatio})` }}
+                            className={`eu-progress-fill ${
+                              done || bossCriteria.allMet ? "eu-progress-fill--verdant" : ""
+                            }`.trim()}
+                            style={{ "--progress-ratio": done ? 1 : bossRatio } as React.CSSProperties}
                           />
                         </div>
                       </div>
@@ -1094,10 +1240,21 @@ function TodayContent() {
 
               {sideQuests.map((q) => {
                 const done = q.status === "completed";
+                const isSideFocused = !done && activeTimerQuestId === q.id;
                 return (
                   <div
                     key={q.id}
-                    className="relative flex flex-wrap items-center justify-between gap-2 overflow-hidden rounded-xl border border-white/[0.07] bg-[#120f0d] px-3.5 py-2.5 text-xs"
+                    data-quest-card={q.id}
+                    ref={(el) => {
+                      if (el) {
+                        questCardRefs.current.set(q.id, el);
+                      } else {
+                        questCardRefs.current.delete(q.id);
+                      }
+                    }}
+                    className={`eu-card-elevate relative flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs ${
+                      isSideFocused ? "eu-card-active" : ""
+                    }`.trim()}
                   >
                     <span className={done ? "text-ash line-through" : "text-parchment"}>
                       {q.title}
@@ -1108,6 +1265,8 @@ function TodayContent() {
                         estimatedMinutes={q.estimatedMinutes}
                         disabled={done}
                         onTimerComplete={handleTimerComplete}
+                        onBeforeStatusChange={handleBeforeTimerStatusChange}
+                        onActiveQuestChange={handleActiveQuestChange}
                       />
                       {done ? (
                         <CheckCircle2 className="h-4 w-4 text-verdant" />

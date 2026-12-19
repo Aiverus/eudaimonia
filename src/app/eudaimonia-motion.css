@@ -1,0 +1,264 @@
+/* ==========================================================================
+   Eudaimonia Calm GPU Motion System
+   "Weighted leather ledger on a walnut desk beside a steady hearth."
+   Compositor-only motion: transform, opacity, clip-path.
+   ========================================================================== */
+
+:root {
+  /* Core brand palette tokens */
+  --bg-hearth: #141210;
+  --surface-panel: #1C1916;
+  --surface-raised: #241F1B;
+  --accent-amber: #F5A623;
+  --accent-gold: #C9A24B;
+
+  /* Easing curves */
+  --eu-ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --eu-ease-ember: cubic-bezier(0.45, 0, 0.55, 1);
+
+  /* Durations & stagger rhythm */
+  --eu-dur-tap: 180ms;
+  --eu-dur-card: 380ms;
+  --eu-dur-horizon: 620ms;
+  --eu-stagger: 65ms;
+}
+
+/* --------------------------------------------------------------------------
+   1. Ambient Hearth Backdrop (sole persistent will-change layer, z-index: 0)
+   -------------------------------------------------------------------------- */
+.hearth-backdrop {
+  position: fixed;
+  top: -40px;
+  left: 50%;
+  width: min(960px, 110vw);
+  height: 440px;
+  margin-left: calc(min(960px, 110vw) / -2);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  background: radial-gradient(
+    ellipse 68% 60% at 50% 10%,
+    rgba(245, 166, 35, 0.085),
+    transparent 70%
+  );
+}
+
+/* --------------------------------------------------------------------------
+   2. GPU Stagger Reveal & Inner Meta Follow-Through
+   -------------------------------------------------------------------------- */
+.eu-reveal-card {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+  transition-property: transform, opacity;
+  transition-duration: var(--eu-dur-card);
+  transition-timing-function: var(--eu-ease-settle);
+  transition-delay: min(calc(var(--i, 0) * var(--eu-stagger)), 360ms);
+}
+
+.eu-reveal-card.is-visible,
+.eu-reveal-card[data-eu-visible="true"] {
+  opacity: 1;
+  transform: none;
+}
+
+.eu-reveal-card .eu-reveal-meta {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+  transition-property: transform, opacity;
+  transition-duration: var(--eu-dur-card);
+  transition-timing-function: var(--eu-ease-settle);
+  transition-delay: min(calc(var(--i, 0) * var(--eu-stagger) + 65ms), 425ms);
+}
+
+.eu-reveal-card.is-visible .eu-reveal-meta,
+.eu-reveal-card[data-eu-visible="true"] .eu-reveal-meta {
+  opacity: 1;
+  transform: none;
+}
+
+/* --------------------------------------------------------------------------
+   3. Masked Progress Bars (clip-path only — zero width/scaleX distortion)
+   Supports custom fill color via --eu-progress-fill-bg or inline background.
+   -------------------------------------------------------------------------- */
+.eu-progress-track {
+  position: relative;
+  overflow: clip;
+  border-radius: 99px;
+  background-color: rgba(245, 239, 230, 0.08);
+}
+
+.eu-progress-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 99px;
+  background: var(
+    --eu-progress-fill-bg,
+    linear-gradient(90deg, var(--accent-gold), var(--accent-amber))
+  );
+  /* Track already clips rounded corners via overflow: clip; omit `round` here to stay on fast path */
+  clip-path: inset(
+    0 calc((1 - clamp(0, var(--progress-ratio, 0), 1)) * 100%) 0 0
+  );
+  transition: clip-path var(--eu-dur-horizon) var(--eu-ease-settle);
+}
+
+.eu-progress-fill--live {
+  transition: none;
+}
+
+.eu-progress-fill--verdant {
+  --eu-progress-fill-bg: linear-gradient(90deg, #3e8f58, #5bb374);
+}
+
+.eu-progress-fill--crimson {
+  --eu-progress-fill-bg: linear-gradient(90deg, #b8432e, #d95b43, #e07638);
+}
+
+.eu-progress-fill--rusty {
+  --eu-progress-fill-bg: linear-gradient(90deg, #e07638, var(--accent-amber));
+}
+
+/* --------------------------------------------------------------------------
+   4. Tactile Card Elevation (::after opacity only — NEVER box-shadow transition)
+   -------------------------------------------------------------------------- */
+.eu-card-elevate {
+  position: relative;
+  background-color: var(--surface-panel);
+  border: 1px solid rgba(201, 162, 75, 0.14);
+}
+
+.eu-card-elevate::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid rgba(201, 162, 75, 0.28);
+  background: linear-gradient(180deg, rgba(245, 239, 230, 0.03), transparent 38%);
+  opacity: 0;
+  transition: opacity var(--eu-dur-tap) var(--eu-ease-settle);
+}
+
+.eu-card-elevate:hover::after,
+.eu-card-elevate:focus-within::after {
+  opacity: 1;
+}
+
+.eu-card-active,
+.eu-card-elevate.eu-card-active {
+  background-color: var(--surface-raised);
+  border-color: rgba(245, 166, 35, 0.35);
+}
+
+/* --------------------------------------------------------------------------
+   5. Day-Closed Settled Ledger State
+   -------------------------------------------------------------------------- */
+.is-day-closed,
+.eu-card-elevate.is-day-closed,
+.eu-reveal-card.is-visible.is-day-closed,
+.eu-reveal-card[data-eu-visible="true"].is-day-closed {
+  opacity: 0.42;
+  background-color: var(--bg-hearth);
+  background-image: none;
+  transform: translate3d(0, 4px, 0);
+  transition:
+    opacity var(--eu-dur-card) var(--eu-ease-settle),
+    transform var(--eu-dur-card) var(--eu-ease-settle);
+}
+
+/* --------------------------------------------------------------------------
+   6. Isolated Tabular Timer Readout & Steady Ember Indicator
+   -------------------------------------------------------------------------- */
+.eu-timer-readout {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+  display: inline-block;
+  min-width: 6.5ch;
+  contain: layout style;
+}
+
+.eu-timer-readout--hms {
+  min-width: 8.5ch;
+}
+
+@keyframes eu-ember-pulse {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  50% {
+    opacity: 0.68;
+  }
+}
+
+.focus-indicator-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--accent-amber);
+  opacity: 0.32;
+  animation: eu-ember-pulse 3.6s var(--eu-ease-ember) infinite;
+}
+
+.focus-indicator-dot[data-running="false"] {
+  animation: none;
+  opacity: 0.32;
+}
+
+/* --------------------------------------------------------------------------
+   7. Calm Modal Settle Entrance (transform + opacity only)
+   -------------------------------------------------------------------------- */
+@keyframes eu-modal-settle {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.eu-modal-enter {
+  animation: eu-modal-settle var(--eu-dur-card) var(--eu-ease-settle) both;
+}
+
+/* --------------------------------------------------------------------------
+   8. Global Reduced-Motion Override (nothing stays hidden)
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .eu-reveal-card,
+  .eu-reveal-meta {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .is-day-closed,
+  .eu-card-elevate.is-day-closed,
+  .eu-reveal-card.is-visible.is-day-closed,
+  .eu-reveal-card[data-eu-visible="true"].is-day-closed {
+    opacity: 0.42 !important;
+    transform: none !important;
+  }
+
+  .focus-indicator-dot {
+    animation: none !important;
+    opacity: 0.5;
+  }
+
+  .hearth-backdrop {
+    transform: none !important;
+    will-change: auto;
+  }
+}

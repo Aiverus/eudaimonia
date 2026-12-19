@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -24,6 +24,7 @@ import { TavernCard } from "@/components/ui/TavernCard";
 import { AttributeRadarChart } from "@/components/growth-log/AttributeRadarChart";
 import { XpCurveChart } from "@/components/growth-log/XpCurveChart";
 import { ConsistencyHeatmap } from "@/components/growth-log/ConsistencyHeatmap";
+import { useStaggerReveal } from "@/lib/motion/useStaggerReveal";
 
 export default function InsightsPage() {
   return (
@@ -35,12 +36,18 @@ export default function InsightsPage() {
 
 function InsightsContent() {
   const { state } = useGame();
+  const patternsRef = useRef<HTMLDivElement | null>(null);
   const [showDeepAnalytics, setShowDeepAnalytics] = useState(false);
 
   const patterns = useMemo(() => (state ? analyzeHabitPatterns(state) : null), [state]);
   const comparison = useMemo(() => (state ? computeThenVsNow(state) : null), [state]);
   const xpSeries = useMemo(() => (state ? buildXpHistorySeries(state, 14) : []), [state]);
   const heatmap = useMemo(() => (state ? buildConsistencyHeatmap(state, 56) : []), [state]);
+
+  const revealKey = patterns
+    ? patterns.insights.map((item) => item.id).join("|")
+    : "loading";
+  useStaggerReveal(patternsRef, revealKey);
 
   if (!state || !patterns || !comparison) return null;
 
@@ -91,15 +98,17 @@ function InsightsContent() {
       </div>
 
       {/* HERO SECTION: 3 Habit Pattern Recognition Cards */}
-      <div className="space-y-3">
-        {patterns.insights.map((insight) => {
+      <div ref={patternsRef} className="space-y-3">
+        {patterns.insights.map((insight, idx) => {
           const isWarn = insight.tone === "warning";
           const isPos = insight.tone === "positive";
           return (
             <TavernCard
               key={insight.id}
               variant={isWarn ? "crimson" : isPos ? "amber" : "elevated"}
-              className="p-5"
+              data-eu-reveal
+              className="eu-reveal-card p-5"
+              style={{ "--i": idx } as React.CSSProperties}
             >
               <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider">
                 {isWarn ? (
@@ -117,10 +126,12 @@ function InsightsContent() {
               <h2 className="font-display mt-1.5 text-base font-semibold text-parchment sm:text-lg">
                 {insight.headline}
               </h2>
-              <p className="mt-1 text-xs leading-relaxed text-ash">{insight.evidence}</p>
+              <p className="eu-reveal-meta mt-1 text-xs leading-relaxed text-ash">
+                {insight.evidence}
+              </p>
 
               {/* Actionable 1-Line Adjustment */}
-              <div className="mt-3.5 flex items-start gap-2 rounded-xl bg-black/25 px-3.5 py-2.5 text-xs text-parchment/95">
+              <div className="eu-reveal-meta mt-3.5 flex items-start gap-2 rounded-xl bg-black/25 px-3.5 py-2.5 text-xs text-parchment/95">
                 <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-lantern" />
                 <span>
                   <strong className="text-amber-lantern">Try tomorrow: </strong>

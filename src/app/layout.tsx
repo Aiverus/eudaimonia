@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { GameProvider } from "@/components/providers/GameProvider";
+import { HearthBackdrop } from "@/components/layout/HearthBackdrop";
 
 export const metadata: Metadata = {
   title: "Eudaimonia — Build Your 5-Year Self",
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f0d0b",
+  themeColor: "#141210",
   width: "device-width",
   initialScale: 1,
 };
@@ -38,8 +39,7 @@ export default function RootLayout({
         />
       </head>
       <body className="font-sans antialiased text-parchment selection:bg-amber-lantern/25 selection:text-parchment">
-        <div className="tavern-backdrop" aria-hidden="true" />
-        <div className="tavern-vignette" aria-hidden="true" />
+        <HearthBackdrop />
         <GameProvider>{children}</GameProvider>
       </body>
     </html>

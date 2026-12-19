@@ -102,7 +102,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     /* Fixed Viewport Shell: zero sticky bounce, isolated scrollable main viewport */
-    <div className="relative z-10 flex h-dvh w-full flex-col overflow-hidden lg:flex-row">
+    <div className="relative z-10 flex h-dvh w-full flex-col overflow-x-clip overflow-y-visible lg:flex-row">
       {/* Desktop Fixed Sidebar */}
       <aside className="hidden lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-white/[0.07] lg:bg-[#12100e] lg:px-4 lg:py-6">
         <Link href="/tavern" className="flex items-center gap-3 px-2">
@@ -222,7 +222,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         data-app-scroll-container
         className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [contain:layout_style]"
       >
-        <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 lg:px-8 lg:py-9">
+        <main
+          id="main-board"
+          className="relative z-[1] mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 lg:px-8 lg:py-9"
+        >
           {children}
         </main>
       </div>

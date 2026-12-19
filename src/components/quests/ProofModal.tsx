@@ -158,13 +158,15 @@ export function ProofModal({
 
   const bossProgressRatio =
     bossStatus && bossStatus.totalCount > 0
-      ? bossStatus.metCount / bossStatus.totalCount
+      ? Math.max(0, Math.min(1, bossStatus.metCount / bossStatus.totalCount))
       : 0;
+  const bossProgressPercent = Math.round(bossProgressRatio * 100);
 
   const weeklyPrereqRatio =
     weeklyPrereq && weeklyPrereq.requiredCount > 0
-      ? Math.min(1, weeklyPrereq.completedCount / weeklyPrereq.requiredCount)
+      ? Math.max(0, Math.min(1, weeklyPrereq.completedCount / weeklyPrereq.requiredCount))
       : 0;
+  const weeklyPrereqPercent = Math.round(weeklyPrereqRatio * 100);
 
   const submitDisabled = isBoss && bossStatus ? !bossStatus.allMet : false;
 
@@ -172,7 +174,7 @@ export function ProofModal({
     <ModalPortal onClose={onClose} ariaLabel={quest.title}>
       <TavernCard
         variant={isPunishment ? "crimson" : isBoss ? "amber" : "elevated"}
-        className="my-auto w-full max-w-lg p-6"
+        className="eu-modal-enter my-auto w-full max-w-lg p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -236,12 +238,19 @@ export function ProofModal({
                 </span>
               </div>
 
-              <div className="xp-track mt-2 h-1.5 w-full overflow-hidden rounded-full">
+              <div
+                role="progressbar"
+                aria-label="Chapter boss milestone criteria progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={bossProgressPercent}
+                className="eu-progress-track mt-2 h-1.5 w-full"
+              >
                 <div
-                  className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
-                    bossStatus.allMet ? "bg-verdant" : "bg-amber-lantern"
-                  }`}
-                  style={{ transform: `scaleX(${bossProgressRatio})` }}
+                  className={`eu-progress-fill ${
+                    bossStatus.allMet ? "eu-progress-fill--verdant" : ""
+                  }`.trim()}
+                  style={{ "--progress-ratio": bossProgressRatio } as React.CSSProperties}
                 />
               </div>
 
@@ -279,12 +288,19 @@ export function ProofModal({
                   logged this week
                 </span>
               </div>
-              <div className="xp-track mt-2 h-1.5 w-full overflow-hidden rounded-full">
+              <div
+                role="progressbar"
+                aria-label="Weekly prerequisite progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={weeklyPrereqPercent}
+                className="eu-progress-track mt-2 h-1.5 w-full"
+              >
                 <div
-                  className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
-                    weeklyPrereq.met ? "bg-verdant" : "bg-amber-lantern"
-                  }`}
-                  style={{ transform: `scaleX(${weeklyPrereqRatio})` }}
+                  className={`eu-progress-fill ${
+                    weeklyPrereq.met ? "eu-progress-fill--verdant" : ""
+                  }`.trim()}
+                  style={{ "--progress-ratio": weeklyPrereqRatio } as React.CSSProperties}
                 />
               </div>
               {!weeklyPrereq.met && (
@@ -486,7 +502,7 @@ export function ProofModal({
           )}
 
           {proofImageDataUrl && (
-            <div className="overflow-hidden rounded-xl border border-white/10 bg-[#110e0c] p-2">
+            <div className="overflow-clip rounded-xl border border-white/10 bg-[#110e0c] p-2">
               <img
                 src={proofImageDataUrl}
                 alt="Proof preview"

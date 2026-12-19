@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -43,6 +43,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { XpBar } from "@/components/ui/XpBar";
 import { AttributeRadarChart } from "@/components/growth-log/AttributeRadarChart";
+import { useStaggerReveal } from "@/lib/motion/useStaggerReveal";
 
 const BUDGET_PRESETS = [30, 60, 90, 120] as const;
 
@@ -64,9 +65,15 @@ export default function FiveYearPathPage() {
 
 function FiveYearPathContent() {
   const { state, updateCalibration } = useGame();
+  const pageRef = useRef<HTMLDivElement | null>(null);
   const [showAttributes, setShowAttributes] = useState(false);
   const [showCalibration, setShowCalibration] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const revealKey = state
+    ? `${state.skills.length}-${state.chapters.length}`
+    : "loading";
+  useStaggerReveal(pageRef, revealKey);
 
   const calibration = useMemo(
     () => (state ? getRealityCalibration(state) : null),
@@ -166,7 +173,7 @@ function FiveYearPathContent() {
   }
 
   return (
-    <div className="space-y-6">
+    <div ref={pageRef} className="space-y-6">
       {/* Top-Down 5-Year Vision Hero */}
       <div>
         <p className="text-xs font-medium uppercase tracking-[0.16em] text-amber-lantern/90">
@@ -362,7 +369,7 @@ function FiveYearPathContent() {
       </TavernCard>
 
       {/* COLLAPSIBLE REALITY CALIBRATION EDITOR CARD */}
-      <TavernCard id="reality-calibration" variant="surface" className="overflow-hidden">
+      <TavernCard id="reality-calibration" variant="surface" className="overflow-x-clip">
         <button
           type="button"
           onClick={() => setShowCalibration((v) => !v)}
@@ -602,7 +609,7 @@ function FiveYearPathContent() {
         </div>
 
         <div className="space-y-3">
-          {state.skills.map((skill) => {
+          {state.skills.map((skill, idx) => {
             const unlocked = skill.chapterIndex <= state.activeChapterIndex;
             const target = xpToNextLevel(skill.level);
             const status = getSkillStatus(skill, todayKey);
@@ -612,74 +619,84 @@ function FiveYearPathContent() {
             return (
               <div
                 key={skill.id}
-                className={`rounded-xl border border-white/[0.07] bg-[#120f0d] p-4 ${
-                  unlocked ? "" : "opacity-55"
-                }`}
+                data-eu-reveal
+                className="eu-reveal-card rounded-xl border border-white/[0.07] bg-[#120f0d] p-4"
+                style={{ "--i": idx } as React.CSSProperties}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-parchment">{skill.name}</span>
+                <div className={unlocked ? undefined : "opacity-55"}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium text-parchment">{skill.name}</span>
 
-                      {/* Adaptive Tier Badge */}
-                      <span className="rounded-full border border-amber-lantern/30 bg-amber-lantern/10 px-2 py-0.5 text-[10px] font-medium text-amber-lantern">
-                        Tier {adaptive.tier} · {adaptive.tierLabel}
-                      </span>
+                        {/* Adaptive Tier Badge */}
+                        <span className="rounded-full border border-amber-lantern/30 bg-amber-lantern/10 px-2 py-0.5 text-[10px] font-medium text-amber-lantern">
+                          Tier {adaptive.tier} · {adaptive.tierLabel}
+                        </span>
 
-                      {/* Trailing 7-Day Pacing Indicator */}
-                      {unlocked && (
-                        <span
-                          className={`font-mono-num inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                            adaptive.recommendation === "promote"
-                              ? "bg-verdant/15 text-verdant"
+                        {/* Trailing 7-Day Pacing Indicator */}
+                        {unlocked && (
+                          <span
+                            className={`font-mono-num inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                              adaptive.recommendation === "promote"
+                                ? "bg-verdant/15 text-verdant"
+                                : adaptive.recommendation === "recalibrate"
+                                ? "bg-amber-lantern/15 text-amber-lantern"
+                                : "bg-white/[0.06] text-ash"
+                            }`}
+                          >
+                            {adaptive.recommendation === "promote" && (
+                              <TrendingUp className="h-2.5 w-2.5" />
+                            )}
+                            {adaptive.recommendation === "recalibrate" && (
+                              <TrendingDown className="h-2.5 w-2.5" />
+                            )}
+                            7d: {adaptive.trailing7DayRate}%
+                            {adaptive.recommendation === "promote"
+                              ? " · Promoting"
                               : adaptive.recommendation === "recalibrate"
-                              ? "bg-amber-lantern/15 text-amber-lantern"
-                              : "bg-white/[0.06] text-ash"
-                          }`}
-                        >
-                          {adaptive.recommendation === "promote" && (
-                            <TrendingUp className="h-2.5 w-2.5" />
-                          )}
-                          {adaptive.recommendation === "recalibrate" && (
-                            <TrendingDown className="h-2.5 w-2.5" />
-                          )}
-                          7d: {adaptive.trailing7DayRate}%
-                          {adaptive.recommendation === "promote"
-                            ? " · Promoting"
-                            : adaptive.recommendation === "recalibrate"
-                            ? " · Recalibrating"
-                            : " · Steady"}
-                        </span>
-                      )}
+                              ? " · Recalibrating"
+                              : " · Steady"}
+                          </span>
+                        )}
 
-                      {atRisk && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-crimson/15 px-2 py-0.5 text-[10px] font-medium text-[#ff9b87]">
-                          <AlertTriangle className="h-2.5 w-2.5" />
-                          {status === "decaying" ? "Decaying" : "Rusty"}
-                        </span>
-                      )}
-                      {!unlocked && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-ash">
-                          <Lock className="h-3 w-3" /> Chapter {skill.chapterIndex}
-                        </span>
-                      )}
+                        {atRisk && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-crimson/15 px-2 py-0.5 text-[10px] font-medium text-[#ff9b87]">
+                            <AlertTriangle className="h-2.5 w-2.5" />
+                            {status === "decaying" ? "Decaying" : "Rusty"}
+                          </span>
+                        )}
+                        {!unlocked && (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-ash">
+                            <Lock className="h-3 w-3" /> Chapter {skill.chapterIndex}
+                          </span>
+                        )}
+                      </div>
+                      <div className="eu-reveal-meta">
+                        <p className="mt-1 text-xs text-ash">{skill.description}</p>
+                        {unlocked && (
+                          <p className="mt-1 text-[11px] text-ash/80">{adaptive.suggestionText}</p>
+                        )}
+                      </div>
                     </div>
-                    <p className="mt-1 text-xs text-ash">{skill.description}</p>
-                    {unlocked && (
-                      <p className="mt-1 text-[11px] text-ash/80">{adaptive.suggestionText}</p>
-                    )}
+                    <div className="eu-reveal-meta shrink-0 text-right">
+                      <div className="font-mono-num text-sm font-semibold text-amber-lantern">
+                        Lv.{skill.level}
+                      </div>
+                      <div className="font-mono-num text-[11px] text-ash">
+                        {skill.currentXp}/{target} XP
+                      </div>
+                    </div>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <div className="font-mono-num text-sm font-semibold text-amber-lantern">
-                      Lv.{skill.level}
-                    </div>
-                    <div className="font-mono-num text-[11px] text-ash">
-                      {skill.currentXp}/{target} XP
-                    </div>
+                  <div className="eu-reveal-meta mt-3">
+                    <XpBar
+                      current={skill.currentXp}
+                      target={target}
+                      status={status}
+                      compact
+                      ariaLabel={`${skill.name} XP progress`}
+                    />
                   </div>
-                </div>
-                <div className="mt-3">
-                  <XpBar current={skill.currentXp} target={target} status={status} compact />
                 </div>
               </div>
             );
@@ -699,11 +716,16 @@ function FiveYearPathContent() {
         </div>
 
         <div className="relative space-y-3.5 before:absolute before:bottom-5 before:left-3.5 before:top-5 before:w-px before:bg-white/10">
-          {state.chapters.map((ch) => {
+          {state.chapters.map((ch, idx) => {
             const isActive = ch.status === "active";
             const isDone = ch.status === "completed";
             return (
-              <div key={ch.index} className="relative pl-10">
+              <div
+                key={ch.index}
+                data-eu-reveal
+                className="eu-reveal-card relative pl-10"
+                style={{ "--i": idx } as React.CSSProperties}
+              >
                 <span
                   className={`absolute left-1 top-3.5 flex h-5 w-5 items-center justify-center rounded-full border ${
                     isDone
@@ -746,10 +768,12 @@ function FiveYearPathContent() {
                     </span>
                   </div>
                   <h3 className="mt-1 text-sm font-semibold text-parchment">{ch.title}</h3>
-                  <p className="mt-1 text-xs text-ash">{ch.milestoneSummary}</p>
-                  <div className="mt-2.5 inline-flex items-center gap-1.5 text-xs text-parchment/80">
-                    <Crown className="h-3.5 w-3.5 text-amber-lantern" />
-                    <span>Milestone: {ch.bossTitle}</span>
+                  <div className="eu-reveal-meta">
+                    <p className="mt-1 text-xs text-ash">{ch.milestoneSummary}</p>
+                    <div className="mt-2.5 inline-flex items-center gap-1.5 text-xs text-parchment/80">
+                      <Crown className="h-3.5 w-3.5 text-amber-lantern" />
+                      <span>Milestone: {ch.bossTitle}</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -779,19 +803,30 @@ function FiveYearPathContent() {
               {ATTRIBUTE_KEYS.map((key) => {
                 const meta = ATTRIBUTE_META[key];
                 const score = attributes[key];
+                const ratio = Math.max(0, Math.min(1, score / 100));
+                const percent = Math.round(ratio * 100);
                 return (
                   <div key={key} className="space-y-1">
                     <div className="flex justify-between text-xs">
                       <span className="text-parchment">{meta.label}</span>
                       <span className="font-mono-num text-amber-lantern">{score}/100</span>
                     </div>
-                    <div className="xp-track h-1.5 w-full overflow-hidden rounded-full">
+                    <div
+                      role="progressbar"
+                      aria-label={`${meta.label} attribute score`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={percent}
+                      className="eu-progress-track h-1.5 w-full"
+                    >
                       <div
-                        className="h-full w-full origin-left rounded-full transition-transform duration-300"
-                        style={{
-                          transform: `scaleX(${Math.max(0, Math.min(1, score / 100))})`,
-                          backgroundColor: meta.color,
-                        }}
+                        className="eu-progress-fill"
+                        style={
+                          {
+                            "--progress-ratio": ratio,
+                            "--eu-progress-fill-bg": meta.color,
+                          } as React.CSSProperties
+                        }
                       />
                     </div>
                   </div>

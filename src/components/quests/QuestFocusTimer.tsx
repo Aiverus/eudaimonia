@@ -18,7 +18,14 @@ interface QuestFocusTimerProps {
   quest: Quest;
   estimatedMinutes?: number;
   disabled?: boolean;
+  controlsClassName?: string;
   onTimerComplete: (quest: Quest) => void;
+  onBeforeStatusChange?: (
+    questId: string,
+    nextActive: boolean,
+    sourceCardEl: HTMLElement | null
+  ) => void;
+  onActiveQuestChange?: (questId: string, isRunning: boolean) => void;
 }
 
 interface PopoverCoords {
@@ -36,7 +43,10 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
   quest,
   estimatedMinutes,
   disabled = false,
+  controlsClassName = "",
   onTimerComplete,
+  onBeforeStatusChange,
+  onActiveQuestChange,
 }: QuestFocusTimerProps) {
   const defaultMinutes = useMemo(() => {
     const explicit = estimatedMinutes ?? quest.estimatedMinutes;
@@ -56,10 +66,23 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
   const [popoverCoords, setPopoverCoords] = useState<PopoverCoords | null>(null);
 
   const firedFinishRef = useRef(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const prevRunningRef = useRef(false);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  const onBeforeStatusChangeRef = useRef(onBeforeStatusChange);
+  onBeforeStatusChangeRef.current = onBeforeStatusChange;
+  const onActiveQuestChangeRef = useRef(onActiveQuestChange);
+  onActiveQuestChangeRef.current = onActiveQuestChange;
 
-  // Sync with store (also handles hydration on client mount & pausing when another quest starts)
+  function getSourceCardEl(): HTMLElement | null {
+    return rootRef.current?.closest<HTMLElement>("[data-quest-card]") ?? null;
+  }
+
+  // Sync with store (also handles hydration on client mount & pausing when another quest starts).
+  // Emits onActiveQuestChange strictly when running state transitions — NEVER on the 1s tick.
   useEffect(() => {
     const sync = () => {
       const next = focusTimerStore.getEntry(quest.id, defaultDurationMs);
@@ -68,34 +91,61 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
       if (next.status !== "finished") {
         firedFinishRef.current = false;
       }
+      const nextRunning = !disabledRef.current && next.status === "running";
+      if (nextRunning !== prevRunningRef.current) {
+        prevRunningRef.current = nextRunning;
+        onActiveQuestChangeRef.current?.(quest.id, nextRunning);
+      }
     };
     sync();
-    return focusTimerStore.subscribe(quest.id, sync);
+    const unsub = focusTimerStore.subscribe(quest.id, sync);
+    return () => {
+      unsub();
+      if (prevRunningRef.current) {
+        prevRunningRef.current = false;
+        onActiveQuestChangeRef.current?.(quest.id, false);
+      }
+    };
   }, [quest.id, defaultDurationMs]);
 
-  // Reset running timer cleanly if quest is completed manually
+  // Reset running timer cleanly if quest is completed manually or day closes
   useEffect(() => {
     if (disabled && entry.status === "running") {
+      onBeforeStatusChangeRef.current?.(quest.id, false, getSourceCardEl());
       focusTimerStore.reset(quest.id, defaultDurationMs);
     }
     if (disabled) {
       setPickerOpen(false);
+      if (prevRunningRef.current) {
+        prevRunningRef.current = false;
+        onActiveQuestChangeRef.current?.(quest.id, false);
+      }
     }
   }, [disabled, entry.status, quest.id, defaultDurationMs]);
 
-  // Tick ONLY while this specific card's timer is running
+  // Tick ONLY while this specific card's timer is running, re-rendering at most 1x/sec
+  // (when the displayed second actually changes) while keeping 250ms timestamp precision.
   useEffect(() => {
     if (entry.status !== "running" || disabled) return;
 
+    let lastDisplayedSec = -1;
+
     const tick = () => {
       const currentNow = Date.now();
-      setNowMs(currentNow);
       const rem = computeRemainingMs(entry, currentNow);
       if (rem <= 0 && !firedFinishRef.current) {
         firedFinishRef.current = true;
+        setNowMs(currentNow);
+        onBeforeStatusChangeRef.current?.(quest.id, false, getSourceCardEl());
         focusTimerStore.markFinished(quest.id);
         notifyTimerFinished(quest.title);
         onTimerComplete(quest);
+        return;
+      }
+      const nextSec = Math.ceil(Math.max(0, rem) / 1000);
+      if (nextSec !== lastDisplayedSec) {
+        lastDisplayedSec = nextSec;
+        setNowMs(currentNow);
       }
     };
 
@@ -190,12 +240,14 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
     e.preventDefault();
     setPickerOpen(false);
     firedFinishRef.current = false;
+    onBeforeStatusChangeRef.current?.(quest.id, true, getSourceCardEl());
     focusTimerStore.start(quest.id, entry.durationMs);
   }
 
   function handlePause(e: React.MouseEvent) {
     e.stopPropagation();
     e.preventDefault();
+    onBeforeStatusChangeRef.current?.(quest.id, false, getSourceCardEl());
     focusTimerStore.pause(quest.id);
   }
 
@@ -203,6 +255,7 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
     e.stopPropagation();
     e.preventDefault();
     firedFinishRef.current = false;
+    onBeforeStatusChangeRef.current?.(quest.id, false, getSourceCardEl());
     focusTimerStore.reset(quest.id, defaultDurationMs);
   }
 
@@ -273,7 +326,8 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
   return (
     <>
       <div
-        className="inline-flex shrink-0 items-center gap-1"
+        ref={rootRef}
+        className={`inline-flex shrink-0 items-center gap-1 ${controlsClassName}`.trim()}
         onClick={(e) => e.stopPropagation()}
       >
         {!isActive ? (
@@ -315,8 +369,15 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
                 : "border-white/15 bg-[#161310]"
             }`}
           >
+            {isRunning && (
+              <span
+                aria-hidden="true"
+                className="focus-indicator-dot ml-0.5 shrink-0"
+              />
+            )}
+
             <span
-              className={`font-mono-num tabular-nums px-1 text-[11px] font-medium ${
+              className={`eu-timer-readout px-0.5 text-center text-[11px] font-medium ${
                 isRunning
                   ? "text-amber-lantern"
                   : isFinished
@@ -364,18 +425,24 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
 
       {popoverNode}
 
-      {/* Subtle bottom-edge amber progress bar (pure GPU scaleX) */}
+      {/* Masked bottom-edge progress bar (clip-path only) */}
       {isActive && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/[0.05]"
-        >
+        <div className="pointer-events-none absolute inset-x-3 bottom-0">
           <div
-            className={`h-full w-full origin-left transition-transform duration-200 ${
-              isFinished ? "bg-verdant" : "bg-amber-lantern"
-            }`}
-            style={{ transform: `scaleX(${progressRatio})` }}
-          />
+            role="progressbar"
+            aria-label={`Focus timer progress for ${quest.title}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progressRatio * 100)}
+            className="eu-progress-track h-[2px] w-full"
+          >
+            <div
+              className={`eu-progress-fill ${
+                isRunning ? "eu-progress-fill--live" : ""
+              } ${isFinished ? "eu-progress-fill--verdant" : ""}`.trim()}
+              style={{ "--progress-ratio": progressRatio } as React.CSSProperties}
+            />
+          </div>
         </div>
       )}
     </>

@@ -6,6 +6,7 @@ interface XpBarProps {
   target: number;
   status?: SkillStatus;
   compact?: boolean;
+  ariaLabel?: string;
 }
 
 export const XpBar = React.memo(function XpBar({
@@ -13,26 +14,33 @@ export const XpBar = React.memo(function XpBar({
   target,
   status = "thriving",
   compact = false,
+  ariaLabel = "XP progress",
 }: XpBarProps) {
-  const ratio = Math.max(0, Math.min(1, current / Math.max(1, target)));
+  const safeTarget = Math.max(1, target);
+  const rawRatio = Number.isFinite(current) ? current / safeTarget : 0;
+  const ratio = Math.max(0, Math.min(1, rawRatio));
+  const percent = Math.round(ratio * 100);
 
-  const fillGradient =
+  const variantClass =
     status === "decaying"
-      ? "from-crimson/90 via-crimson to-ember"
+      ? "eu-progress-fill--crimson"
       : status === "rusty"
-      ? "from-ember/80 via-amber-lantern/80 to-amber-lantern"
-      : "from-ember via-amber-lantern to-[#ffd479]";
+      ? "eu-progress-fill--rusty"
+      : "";
 
   return (
     <div className="w-full">
       <div
-        className={`xp-track w-full overflow-hidden rounded-full ${
-          compact ? "h-1.5" : "h-2.5"
-        }`}
+        role="progressbar"
+        aria-label={ariaLabel}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className={`eu-progress-track w-full ${compact ? "h-1.5" : "h-2.5"}`}
       >
         <div
-          className={`h-full w-full origin-left rounded-full bg-gradient-to-r ${fillGradient} transition-transform duration-300`}
-          style={{ transform: `scaleX(${ratio})` }}
+          className={`eu-progress-fill ${variantClass}`.trim()}
+          style={{ "--progress-ratio": ratio } as React.CSSProperties}
         />
       </div>
     </div>

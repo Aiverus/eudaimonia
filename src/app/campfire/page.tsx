@@ -36,7 +36,11 @@ const MidnightCountdown = React.memo(function MidnightCountdown() {
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, []);
-  return <span className="font-mono-num tabular-nums text-sm font-semibold text-parchment">{label}</span>;
+  return (
+    <span className="eu-timer-readout eu-timer-readout--hms text-right text-sm font-semibold text-parchment">
+      {label}
+    </span>
+  );
 });
 
 export default function CampfirePage() {
@@ -214,7 +218,7 @@ function CampfireContent() {
           variant={sealedPunishmentTriggered ? "crimson" : "ember"}
           rivets
           scrollTrim
-          className="p-6 sm:p-8"
+          className="is-day-closed p-6 sm:p-8"
         >
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
             <div>
@@ -320,7 +324,7 @@ function CampfireContent() {
             </Link>
             <Link
               href="/tavern"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-2.5 text-xs font-semibold text-[#17110b] shadow-md transition hover:brightness-110"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-2.5 text-xs font-semibold text-[#17110b] shadow-md transition-[opacity,filter] hover:brightness-110"
             >
               Return to Today
               <ArrowRight className="h-4 w-4" />
@@ -429,7 +433,7 @@ function CampfireContent() {
                       key={rating}
                       type="button"
                       onClick={() => setDisciplineRating(rating)}
-                      className={`flex h-10 w-10 items-center justify-center rounded-lg border transition ${
+                      className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors ${
                         rating <= disciplineRating
                           ? "border-amber-lantern/60 bg-amber-lantern/18 text-amber-lantern shadow-[0_0_12px_rgba(245,166,35,0.2)]"
                           : "border-gold/20 bg-[#15110e] text-ash/50 hover:border-gold/40"
@@ -460,7 +464,7 @@ function CampfireContent() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-3 text-xs font-semibold text-[#17110b] shadow-md transition hover:brightness-110 disabled:opacity-60 sm:w-auto"
+                className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-3 text-xs font-semibold text-[#17110b] shadow-md transition-[opacity,filter] hover:brightness-110 disabled:opacity-60 sm:w-auto"
               >
                 <Flame className="h-4 w-4" />
                 {submitting ? "Closing Day..." : `Close ${todayKey}`}
