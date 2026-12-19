@@ -12,17 +12,29 @@ import {
   Clock,
   Crown,
   Flame,
+  Gauge,
   Lock,
   Moon,
   Plus,
+  RefreshCw,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
+  X,
 } from "lucide-react";
 import {
   addDaysToDayKey,
   DAYS_PER_INN_REST_TOKEN,
+  evaluateTimeBudget,
+  getBossCriteriaStatus,
+  getLocalDateKey,
   getSkillStatus,
+  getWeeklyPrerequisiteStatus,
+  getWeeklyRecalibrationSuggestions,
+  TIER_LABELS,
+  type CapacityMode,
   type JudgmentSummary,
+  type MilestoneTier,
   type Quest,
 } from "@/lib/engine";
 import { useGame } from "@/components/providers/GameProvider";
@@ -32,7 +44,17 @@ import { ModalPortal } from "@/components/ui/ModalPortal";
 import { ProofModal } from "@/components/quests/ProofModal";
 import { QuestFocusTimer } from "@/components/quests/QuestFocusTimer";
 
-const MidnightCountdown = React.memo(function MidnightCountdown() {
+const CAPACITY_MODES: Array<{ mode: CapacityMode; label: string; factor: string }> = [
+  { mode: "light", label: "Light", factor: "0.7×" },
+  { mode: "standard", label: "Standard", factor: "1×" },
+  { mode: "deep", label: "Deep", factor: "1.25×" },
+];
+
+const MidnightCountdown = React.memo(function MidnightCountdown({
+  className = "font-mono-num tabular-nums text-xs text-parchment",
+}: {
+  className?: string;
+}) {
   const [label, setLabel] = useState("--:--:--");
   useEffect(() => {
     function tick() {
@@ -49,7 +71,7 @@ const MidnightCountdown = React.memo(function MidnightCountdown() {
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, []);
-  return <span className="font-mono-num text-xs text-parchment">{label}</span>;
+  return <span className={className}>{label}</span>;
 });
 
 export default function TodayPage() {
@@ -65,6 +87,8 @@ function TodayContent() {
     state,
     swearOath,
     submitQuestProof,
+    rerollQuest,
+    changeCapacityMode,
     createSideQuest,
     activateInnRest,
     settleEveningCampfire,
@@ -88,6 +112,7 @@ function TodayContent() {
   const [showMilestonesDrawer, setShowMilestonesDrawer] = useState(false);
   const [showSideDrawer, setShowSideDrawer] = useState(false);
   const [showInnModal, setShowInnModal] = useState(false);
+  const [dismissedRecalibration, setDismissedRecalibration] = useState(false);
 
   // Inline Evening Check-In state
   const [winNote, setWinNote] = useState("");
@@ -102,24 +127,39 @@ function TodayContent() {
   const [sideSkillId, setSideSkillId] = useState("");
   const [sideDiff, setSideDiff] = useState<"easy" | "medium" | "hard">("medium");
 
+  const todayKey = getLocalDateKey();
+
   const skillMap = useMemo(() => {
     const map = new Map<string, NonNullable<typeof state>["skills"][number]>();
     state?.skills.forEach((s) => map.set(s.id, s));
     return map;
   }, [state]);
 
-  if (!state) return null;
+  const timeBudget = useMemo(
+    () => (state ? evaluateTimeBudget(state, todayKey) : null),
+    [state, todayKey]
+  );
 
-  const isOathSworn = state.oathSwornDayKey === state.currentDayKey;
-  const isInnRestToday = state.innRestScheduledForDayKey === state.currentDayKey;
+  const recalibrationSuggestions = useMemo(
+    () => (state ? getWeeklyRecalibrationSuggestions(state) : []),
+    [state]
+  );
+
+  if (!state || !timeBudget) return null;
+
+  const isDayClosed = state.closedDayKey === todayKey;
+  const todaysLog = state.dailyLogs.find((l) => l.dayKey === todayKey);
+  const isOathSworn = state.oathSwornDayKey === todayKey;
+  const isInnRestToday = state.innRestScheduledForDayKey === todayKey;
   const activeChapter = state.chapters.find((c) => c.index === state.activeChapterIndex);
 
   const activePunishment = state.activePunishmentQuestId
     ? state.quests.find((q) => q.id === state.activePunishmentQuestId && q.status !== "completed")
     : undefined;
 
+  // Strictly bind to real-time local todayKey — never expose tomorrow's quests early
   const todaysDailies = state.quests.filter(
-    (q) => q.type === "daily" && q.dueDate === state.currentDayKey
+    (q) => q.type === "daily" && q.dueDate === todayKey
   );
   const completedCount = todaysDailies.filter((q) => q.status === "completed").length;
   const missedCount = todaysDailies.length - completedCount;
@@ -127,23 +167,43 @@ function TodayContent() {
     todaysDailies.length > 0 ? completedCount / todaysDailies.length : 0;
 
   const sideQuests = state.quests.filter(
-    (q) => q.type === "side" && q.dueDate === state.currentDayKey
+    (q) => q.type === "side" && q.dueDate === todayKey
   );
   const weeklyQuests = state.quests.filter(
     (q) =>
       q.type === "weekly" &&
       q.chapterIndex <= state.activeChapterIndex &&
       q.status !== "missed" &&
-      q.dueDate >= state.currentDayKey
+      q.dueDate >= todayKey
   );
   const activeBosses = state.quests.filter(
     (q) => q.type === "boss" && q.chapterIndex === state.activeChapterIndex
   );
 
+  const rerolledTodayIds = state.rerollsUsedByDay?.[todayKey] ?? [];
+  const topRecalibration = recalibrationSuggestions[0] ?? null;
+
   function showBanner(kind: "ok" | "err", text: string) {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ kind, text });
     toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+  }
+
+  function handleRerollQuest(e: React.MouseEvent, questId: string) {
+    e.stopPropagation();
+    e.preventDefault();
+    const res = rerollQuest(questId);
+    if (!res.ok) {
+      showBanner("err", res.error || "Could not swap this quest.");
+      return;
+    }
+    showBanner("ok", "Swapped to a fresh quest for today (1/1 swap used).");
+  }
+
+  function handleCapacityChange(mode: CapacityMode) {
+    changeCapacityMode(mode);
+    const label = CAPACITY_MODES.find((m) => m.mode === mode)?.label ?? mode;
+    showBanner("ok", `Switched to ${label} capacity mode — durations scaled without breaking streaks.`);
   }
 
   function handleAddSide(e: React.FormEvent) {
@@ -171,7 +231,7 @@ function TodayContent() {
 
   async function handleEveningClose(e: React.FormEvent) {
     e.preventDefault();
-    if (!state) return;
+    if (!state || isDayClosed) return;
     setSettling(true);
 
     const projectedStatus = isInnRestToday
@@ -243,7 +303,7 @@ function TodayContent() {
       // Deterministic fallback runs seamlessly
     }
 
-    const summary = settleEveningCampfire(
+    const result = settleEveningCampfire(
       {
         winNote: winNote.trim() || (isInnRestToday ? "Rested cleanly." : "Closed today."),
         obstacleNote: obstacleNote.trim() || "None noted.",
@@ -253,10 +313,17 @@ function TodayContent() {
       aiPunishment
     );
 
+    if (result.error) {
+      showBanner("err", result.error);
+      setSettling(false);
+      return;
+    }
+
     setVerdictNote(aiVerdict ?? null);
-    setVerdictSummary(summary);
+    setVerdictSummary(result.summary ?? null);
     setWinNote("");
     setObstacleNote("");
+    setShowCheckIn(false);
     setSettling(false);
   }
 
@@ -312,52 +379,88 @@ function TodayContent() {
         </div>
       )}
 
-      {/* Midnight Verdict Card (shown right after settling evening check-in) */}
-      {verdictSummary && (
+      {/* REAL-TIME LOCKED DAY CLOSED SUMMARY CARD */}
+      {isDayClosed && (
         <TavernCard
-          variant={verdictSummary.punishmentTriggered ? "crimson" : "amber"}
+          variant={
+            todaysLog?.status === "missed" ||
+            todaysLog?.status === "partial" ||
+            verdictSummary?.punishmentTriggered
+              ? "crimson"
+              : "amber"
+          }
           className="p-6"
         >
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
             <div>
-              <p className="text-[11px] font-medium uppercase tracking-wider text-amber-lantern">
-                Day Closed • {verdictSummary.judgedDayKey} → {verdictSummary.nextDayKey}
-              </p>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-lantern">
+                <Lock className="h-3.5 w-3.5" />
+                Day Closed • {todayKey}
+              </div>
               <h2 className="font-display mt-1 text-xl font-semibold text-parchment">
-                {verdictSummary.innRestProtected
-                  ? "Rest Shield honored"
-                  : verdictSummary.dayStatus === "disciplined"
+                {todaysLog?.status === "inn_rest"
+                  ? "Rest Shield honored — ledger sealed"
+                  : todaysLog?.status === "disciplined"
                   ? "Strong day — streak extended"
-                  : "Missed deadline — trial assigned"}
+                  : "Ledger sealed for today"}
               </h2>
+              <p className="mt-1 text-xs text-ash">
+                Today&apos;s check-in is locked. Tomorrow&apos;s quests unlock automatically at
+                local midnight.
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setVerdictSummary(null);
-                setShowCheckIn(false);
-              }}
-              className="rounded-lg bg-white/[0.06] px-3 py-1.5 text-xs text-parchment hover:bg-white/[0.12]"
-            >
-              Done
-            </button>
+
+            <div className="shrink-0 rounded-xl border border-white/10 bg-[#120f0d] px-4 py-2.5 text-right">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-ash">
+                Next Day Unlocks In
+              </div>
+              <div className="mt-0.5 flex items-center justify-end gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-amber-lantern" />
+                <MidnightCountdown className="font-mono-num tabular-nums text-sm font-semibold text-parchment" />
+              </div>
+            </div>
           </div>
 
-          {verdictNote && (
-            <p className="mt-3 text-sm leading-relaxed text-parchment/90">{verdictNote}</p>
+          {(verdictNote || todaysLog?.verdictNote) && (
+            <p className="mt-3 text-sm leading-relaxed text-parchment/90">
+              {verdictNote || todaysLog?.verdictNote}
+            </p>
           )}
 
-          <div className="mt-4 flex flex-wrap gap-3 text-xs">
+          {todaysLog && (
+            <div className="mt-4 grid gap-2.5 rounded-xl border border-white/[0.07] bg-[#120f0d]/80 p-3.5 text-xs sm:grid-cols-2">
+              <div>
+                <span className="text-[10px] uppercase tracking-wider text-ash">Logged Win</span>
+                <p className="mt-0.5 text-parchment/90">{todaysLog.winNote}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase tracking-wider text-ash">
+                  Logged Obstacle
+                </span>
+                <p className="mt-0.5 text-parchment/90">{todaysLog.obstacleNote}</p>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center gap-2.5 text-xs">
             <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-verdant">
-              +{verdictSummary.xpEarnedToday} XP
+              +{todaysLog?.xpEarned ?? verdictSummary?.xpEarnedToday ?? 0} XP
             </span>
-            {verdictSummary.xpDecayed > 0 && (
+            {(todaysLog?.xpDecayed ?? verdictSummary?.xpDecayed ?? 0) > 0 && (
               <span className="font-mono-num rounded-full bg-crimson/20 px-3 py-1 text-[#ff9b87]">
-                -{verdictSummary.xpDecayed} XP decayed
+                -{todaysLog?.xpDecayed ?? verdictSummary?.xpDecayed} XP decayed
+              </span>
+            )}
+            <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-parchment">
+              {todaysLog?.completedCount ?? completedCount}/{todaysDailies.length} quests
+            </span>
+            {todaysLog && (
+              <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-ash">
+                Discipline {todaysLog.disciplineRating}/5
               </span>
             )}
             <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-amber-lantern">
-              {verdictSummary.newStreak}d streak
+              {state.disciplinedStreak}d streak
             </span>
             <Link
               href="/log"
@@ -365,6 +468,68 @@ function TodayContent() {
             >
               See habit insights <ArrowRight className="h-3.5 w-3.5" />
             </Link>
+          </div>
+        </TavernCard>
+      )}
+
+      {/* Weekly Recalibration Suggestion (compact, dismissible) */}
+      {!dismissedRecalibration && topRecalibration && !isDayClosed && (
+        <TavernCard variant="surface" className="border-amber-lantern/30 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-lantern/12 text-amber-lantern">
+                <SlidersHorizontal className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-lantern">
+                    Weekly Recalibration Suggestion
+                  </span>
+                  {topRecalibration.missedCount > 0 && (
+                    <span className="font-mono-num rounded-full bg-crimson/15 px-2 py-0.5 text-[10px] text-[#ff9b87]">
+                      {topRecalibration.missedCount} missed (7d)
+                    </span>
+                  )}
+                  {topRecalibration.avgDiscipline > 0 && (
+                    <span className="font-mono-num rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-ash">
+                      Avg discipline {topRecalibration.avgDiscipline}/5
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-parchment/90">
+                  {topRecalibration.reason}
+                </p>
+                <p className="mt-0.5 text-xs text-ash">{topRecalibration.suggestion}</p>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCapacityChange(topRecalibration.recommendedMode);
+                      setDismissedRecalibration(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-lantern px-3 py-1.5 text-xs font-semibold text-[#14100b] transition-opacity hover:opacity-90"
+                  >
+                    Apply Light Mode
+                  </button>
+                  <Link
+                    href="/tree#reality-calibration"
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-3 py-1.5 text-xs font-medium text-parchment transition-colors hover:border-amber-lantern/60 hover:text-amber-lantern"
+                  >
+                    Adjust in 5-Year Path
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedRecalibration(true)}
+              aria-label="Dismiss recalibration suggestion"
+              className="rounded-lg p-1 text-ash hover:bg-white/5 hover:text-parchment"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </TavernCard>
       )}
@@ -402,25 +567,44 @@ function TodayContent() {
         <TavernCard variant="amber" className="flex items-center gap-3 p-4 text-xs">
           <Moon className="h-4 w-4 shrink-0 text-amber-lantern" />
           <span className="text-parchment/90">
-            <strong>Rest Shield active today</strong> ({state.currentDayKey}) — skill decay and
-            midnight penalties are paused.
+            <strong>Rest Shield active today</strong> ({todayKey}) — skill decay and midnight
+            penalties are paused.
           </span>
         </TavernCard>
       )}
 
       {/* PRIMARY FOCUS: Today's Core Quests */}
       <TavernCard variant="elevated" className="p-5 sm:p-6">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-base font-semibold text-parchment">
-              Daily Focus ({completedCount}/{todaysDailies.length})
-            </h2>
-            <p className="text-xs text-ash">
-              Tap any quest to log 1 line of proof and compound your skills.
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base font-semibold text-parchment">
+                Daily Focus ({completedCount}/{todaysDailies.length})
+              </h2>
+              <span
+                className={`font-mono-num inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] ${
+                  timeBudget.overBudget
+                    ? "border-amber-lantern/45 bg-amber-lantern/12 text-amber-lantern"
+                    : "border-white/[0.08] bg-[#120f0d] text-ash"
+                }`}
+              >
+                <Gauge className="h-3 w-3" />
+                {timeBudget.totalMinutes}m / {timeBudget.budgetMinutes}m budget
+              </span>
+              {isDayClosed && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-ash">
+                  <Lock className="h-2.5 w-2.5" /> Locked until midnight
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-xs text-ash">
+              {isDayClosed
+                ? "Today's quests are sealed. Rest up until midnight rolls over."
+                : "Tap any quest to log concrete proof and compound your skills."}
             </p>
           </div>
 
-          {!isOathSworn && !isInnRestToday && (
+          {!isDayClosed && !isOathSworn && !isInnRestToday && (
             <button
               type="button"
               onClick={() => {
@@ -434,6 +618,63 @@ function TodayContent() {
           )}
         </div>
 
+        {/* Time-Budget Feasibility Guard Bar */}
+        {!isDayClosed && (timeBudget.overBudget || timeBudget.mode !== "standard") && (
+          <div
+            className={`mt-4 flex flex-col justify-between gap-3 rounded-xl border px-3.5 py-2.5 sm:flex-row sm:items-center ${
+              timeBudget.overBudget
+                ? "border-amber-lantern/40 bg-amber-lantern/10"
+                : "border-white/[0.08] bg-[#120f0d]"
+            }`}
+          >
+            <div className="flex items-start gap-2 text-xs">
+              <AlertTriangle
+                className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                  timeBudget.overBudget ? "text-amber-lantern" : "text-ash"
+                }`}
+              />
+              <span className={timeBudget.overBudget ? "text-parchment/95" : "text-ash"}>
+                {timeBudget.overBudget ? (
+                  <>
+                    Today&apos;s plan is{" "}
+                    <strong className="font-mono-num text-amber-lantern">
+                      +{timeBudget.overByMinutes}m
+                    </strong>{" "}
+                    over your {timeBudget.budgetMinutes}m budget. Scale capacity without breaking
+                    your streak:
+                  </>
+                ) : (
+                  <>
+                    Capacity mode active:{" "}
+                    <strong className="capitalize text-parchment">{timeBudget.mode}</strong> (
+                    {timeBudget.totalMinutes}m fits your {timeBudget.budgetMinutes}m budget).
+                  </>
+                )}
+              </span>
+            </div>
+
+            <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-[#110e0c] p-0.5">
+              {CAPACITY_MODES.map((opt) => {
+                const active = timeBudget.mode === opt.mode;
+                return (
+                  <button
+                    key={opt.mode}
+                    type="button"
+                    onClick={() => handleCapacityChange(opt.mode)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      active
+                        ? "bg-amber-lantern text-[#14100b]"
+                        : "text-ash hover:text-parchment"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Clean GPU-transform progress bar */}
         <div className="xp-track mt-4 h-1.5 w-full overflow-hidden rounded-full">
           <div
@@ -446,8 +687,12 @@ function TodayContent() {
           {todaysDailies.map((quest) => {
             const skill = skillMap.get(quest.skillId);
             const done = quest.status === "completed";
-            const skillStatus = skill ? getSkillStatus(skill, state.currentDayKey) : "thriving";
+            const locked = done || isDayClosed;
+            const skillStatus = skill ? getSkillStatus(skill, todayKey) : "thriving";
             const needsAttention = !done && (skillStatus === "rusty" || skillStatus === "decaying");
+            const alreadyRerolled = Boolean(
+              quest.rerolled || rerolledTodayIds.includes(quest.id)
+            );
 
             return (
               <div
@@ -455,17 +700,21 @@ function TodayContent() {
                 className={`relative flex items-start gap-3.5 overflow-hidden rounded-xl border p-4 transition-colors ${
                   done
                     ? "border-verdant/25 bg-verdant/[0.05]"
+                    : isDayClosed
+                    ? "border-white/[0.05] bg-[#120f0d]/70 opacity-70"
                     : "border-white/[0.07] bg-[#120f0d] hover:border-white/15"
                 }`}
               >
                 <button
                   type="button"
-                  disabled={done}
+                  disabled={locked}
                   onClick={() => setActiveProofQuest(quest)}
                   aria-label={`Complete ${quest.title}`}
                   className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${
                     done
                       ? "border-verdant bg-verdant text-[#0f0d0b]"
+                      : isDayClosed
+                      ? "border-white/15 bg-transparent opacity-50"
                       : "border-white/25 bg-transparent hover:border-amber-lantern"
                   }`}
                 >
@@ -476,28 +725,55 @@ function TodayContent() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
-                      disabled={done}
+                      disabled={locked}
                       onClick={() => setActiveProofQuest(quest)}
                       className={`text-left text-sm font-medium ${
-                        done ? "text-ash line-through" : "text-parchment hover:text-amber-lantern"
+                        done
+                          ? "text-ash line-through"
+                          : isDayClosed
+                          ? "text-ash"
+                          : "text-parchment hover:text-amber-lantern"
                       }`}
                     >
                       {quest.title}
                     </button>
                     <div className="flex shrink-0 items-center gap-2">
+                      {!locked && !alreadyRerolled && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleRerollQuest(e, quest.id)}
+                          title="Swap quest once today (1x/day)"
+                          aria-label={`Swap ${quest.title}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.07] bg-[#161310] text-ash transition-colors hover:border-white/20 hover:text-amber-lantern"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                        </button>
+                      )}
                       <QuestFocusTimer
                         quest={quest}
-                        disabled={done}
+                        estimatedMinutes={quest.estimatedMinutes}
+                        disabled={locked}
                         onTimerComplete={handleTimerComplete}
                       />
-                      <span className="font-mono-num shrink-0 text-xs text-amber-lantern/90">
+                      <span className="font-mono-num tabular-nums min-w-[34px] shrink-0 text-right text-xs text-amber-lantern/90">
                         +{quest.xpReward}
                       </span>
                     </div>
                   </div>
 
+                  {quest.servesGoal && (
+                    <div className="mt-1 text-[11px] text-ash/85">
+                      <span className="text-amber-lantern/75">Serves:</span> {quest.servesGoal}
+                    </div>
+                  )}
+
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ash">
                     <span>{skill?.name}</span>
+                    {alreadyRerolled && !done && (
+                      <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] text-ash/80">
+                        Swapped today
+                      </span>
+                    )}
                     {needsAttention && (
                       <span className="inline-flex items-center gap-1 text-[11px] text-[#ff9b87]">
                         <AlertTriangle className="h-3 w-3" />
@@ -518,108 +794,110 @@ function TodayContent() {
         </div>
       </TavernCard>
 
-      {/* STEP 2 OF LINEAR FLOW: Inline Evening Check-In */}
-      <TavernCard variant="surface" className="overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setShowCheckIn((v) => !v)}
-          className="flex w-full items-center justify-between p-5 text-left transition-colors hover:bg-white/[0.02]"
-        >
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-lantern/12 text-amber-lantern">
-              <Flame className="h-4 w-4" />
-            </span>
-            <div>
-              <div className="font-display text-sm font-semibold text-parchment">
-                Evening Check-In &amp; Close Day
-              </div>
-              <div className="text-xs text-ash">
-                60-second reflection • Feeds your habit pattern insights
-              </div>
-            </div>
-          </div>
-          {showCheckIn ? (
-            <ChevronUp className="h-4 w-4 text-ash" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-ash" />
-          )}
-        </button>
-
-        {showCheckIn && (
-          <form
-            onSubmit={handleEveningClose}
-            className="space-y-4 border-t border-white/[0.07] p-5"
+      {/* STEP 2 OF LINEAR FLOW: Inline Evening Check-In (hidden/locked once Day Closed) */}
+      {!isDayClosed && (
+        <TavernCard variant="surface" className="overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowCheckIn((v) => !v)}
+            className="flex w-full items-center justify-between p-5 text-left transition-colors hover:bg-white/[0.02]"
           >
-            {!isInnRestToday && missedCount > 0 && (
-              <div className="flex items-start gap-2 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-xs text-[#ffb09e]">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>
-                  {missedCount} daily quest{missedCount === 1 ? "" : "s"} still open. Closing
-                  midnight now will assign an accountability trial tomorrow.
-                </span>
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-lantern/12 text-amber-lantern">
+                <Flame className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="font-display text-sm font-semibold text-parchment">
+                  Evening Check-In &amp; Close Day
+                </div>
+                <div className="text-xs text-ash">
+                  60-second reflection • Feeds your habit pattern insights
+                </div>
               </div>
+            </div>
+            {showCheckIn ? (
+              <ChevronUp className="h-4 w-4 text-ash" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-ash" />
             )}
+          </button>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ash">
-                  One win today
-                </label>
-                <textarea
-                  rows={2}
-                  required
-                  value={winNote}
-                  onChange={(e) => setWinNote(e.target.value)}
-                  placeholder="What went well?"
-                  className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-ash">
-                  Main obstacle or trigger
-                </label>
-                <textarea
-                  rows={2}
-                  required
-                  value={obstacleNote}
-                  onChange={(e) => setObstacleNote(e.target.value)}
-                  placeholder="What slowed you down? (Used for pattern detection)"
-                  className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
-                />
-              </div>
-            </div>
+          {showCheckIn && (
+            <form
+              onSubmit={handleEveningClose}
+              className="space-y-4 border-t border-white/[0.07] p-5"
+            >
+              {!isInnRestToday && missedCount > 0 && (
+                <div className="flex items-start gap-2 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-xs text-[#ffb09e]">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    {missedCount} daily quest{missedCount === 1 ? "" : "s"} still open. Closing
+                    today now will assign an accountability trial until cleared.
+                  </span>
+                </div>
+              )}
 
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-ash">Discipline:</span>
-                {[1, 2, 3, 4, 5].map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setDisciplineRating(r)}
-                    className={`flex h-8 w-8 items-center justify-center rounded-lg border text-xs font-semibold transition-colors ${
-                      r <= disciplineRating
-                        ? "border-amber-lantern/60 bg-amber-lantern/15 text-amber-lantern"
-                        : "border-white/10 bg-[#110e0c] text-ash"
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-ash">
+                    One win today
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={winNote}
+                    onChange={(e) => setWinNote(e.target.value)}
+                    placeholder="What went well?"
+                    className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-ash">
+                    Main obstacle or trigger
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={obstacleNote}
+                    onChange={(e) => setObstacleNote(e.target.value)}
+                    placeholder="What slowed you down? (Used for pattern detection)"
+                    className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                  />
+                </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={settling}
-                className="inline-flex items-center gap-2 rounded-xl bg-amber-lantern px-5 py-2.5 text-xs font-semibold text-[#14100b] transition-opacity hover:opacity-90 disabled:opacity-60"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                {settling ? "Closing Day..." : `Close ${state.currentDayKey}`}
-              </button>
-            </div>
-          </form>
-        )}
-      </TavernCard>
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-ash">Discipline:</span>
+                  {[1, 2, 3, 4, 5].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setDisciplineRating(r)}
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg border text-xs font-semibold transition-colors ${
+                        r <= disciplineRating
+                          ? "border-amber-lantern/60 bg-amber-lantern/15 text-amber-lantern"
+                          : "border-white/10 bg-[#110e0c] text-ash"
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={settling}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-lantern px-5 py-2.5 text-xs font-semibold text-[#14100b] transition-opacity hover:opacity-90 disabled:opacity-60"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {settling ? "Closing Day..." : `Close ${todayKey}`}
+                </button>
+              </div>
+            </form>
+          )}
+        </TavernCard>
+      )}
 
       {/* PROGRESSIVE DISCLOSURE DRAWERS: Hardcore Depth Without Clutter */}
       <div className="space-y-3">
@@ -650,21 +928,60 @@ function TodayContent() {
             <div className="grid gap-3 border-t border-white/[0.07] p-5 sm:grid-cols-2">
               {activeBosses.map((boss) => {
                 const done = boss.status === "completed";
+                const bossCriteria = getBossCriteriaStatus(state, boss);
+                const bossTier = (boss.tier ??
+                  Math.min(4, Math.max(1, boss.chapterIndex))) as MilestoneTier;
+                const bossRatio =
+                  bossCriteria.totalCount > 0
+                    ? bossCriteria.metCount / bossCriteria.totalCount
+                    : 0;
+
                 return (
                   <div
                     key={boss.id}
-                    className="rounded-xl border border-white/[0.08] bg-[#120f0d] p-4"
+                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#120f0d] p-4"
                   >
-                    <div className="text-[11px] font-medium uppercase tracking-wider text-amber-lantern">
-                      90-Day Chapter Boss • +{boss.xpReward} XP
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium uppercase tracking-wider text-amber-lantern">
+                          90-Day Chapter Boss • +{boss.xpReward} XP
+                        </span>
+                        <span className="rounded-full border border-amber-lantern/35 bg-amber-lantern/12 px-2 py-0.5 text-[10px] font-medium text-amber-lantern">
+                          {TIER_LABELS[bossTier]}
+                        </span>
+                      </div>
+                      <h3 className="mt-1.5 text-sm font-semibold text-parchment">{boss.title}</h3>
+                      <p className="mt-1 text-xs text-ash">{boss.description}</p>
+
+                      {/* Live X / 4 criteria met progress bar */}
+                      <div className="mt-3">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-ash">Deliverable readiness</span>
+                          <span
+                            className={`font-mono-num font-medium ${
+                              done || bossCriteria.allMet ? "text-verdant" : "text-amber-lantern"
+                            }`}
+                          >
+                            {done ? bossCriteria.totalCount : bossCriteria.metCount} /{" "}
+                            {bossCriteria.totalCount} criteria met
+                          </span>
+                        </div>
+                        <div className="xp-track mt-1.5 h-1.5 w-full overflow-hidden rounded-full">
+                          <div
+                            className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
+                              done || bossCriteria.allMet ? "bg-verdant" : "bg-amber-lantern"
+                            }`}
+                            style={{ transform: `scaleX(${done ? 1 : bossRatio})` }}
+                          />
+                        </div>
+                      </div>
                     </div>
-                    <h3 className="mt-1 text-sm font-semibold text-parchment">{boss.title}</h3>
-                    <p className="mt-1 text-xs text-ash">{boss.description}</p>
+
                     <button
                       type="button"
                       disabled={done || state.punishmentLocked}
                       onClick={() => setActiveProofQuest(boss)}
-                      className="mt-3 w-full rounded-lg border border-amber-lantern/40 bg-amber-lantern/10 px-3 py-2 text-xs font-medium text-amber-lantern transition-colors hover:bg-amber-lantern hover:text-[#14100b] disabled:opacity-40"
+                      className="mt-4 w-full rounded-lg border border-amber-lantern/40 bg-amber-lantern/10 px-3 py-2 text-xs font-medium text-amber-lantern transition-colors hover:bg-amber-lantern hover:text-[#14100b] disabled:opacity-40"
                     >
                       {done
                         ? "Completed"
@@ -678,24 +995,38 @@ function TodayContent() {
 
               {weeklyQuests.map((wq) => {
                 const done = wq.status === "completed";
+                const prereq = getWeeklyPrerequisiteStatus(state, wq);
                 return (
                   <div
                     key={wq.id}
-                    className="rounded-xl border border-white/[0.08] bg-[#120f0d] p-4"
+                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#120f0d] p-4"
                   >
-                    <div className="inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-gold">
-                      <Sparkles className="h-3 w-3" />
-                      Weekly Stretch • +{wq.xpReward} XP
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-gold">
+                          <Sparkles className="h-3 w-3" />
+                          Weekly Stretch • +{wq.xpReward} XP
+                        </span>
+                        <span
+                          className={`font-mono-num rounded-full px-2 py-0.5 text-[10px] ${
+                            prereq.met
+                              ? "bg-verdant/15 text-verdant"
+                              : "bg-white/[0.06] text-ash"
+                          }`}
+                        >
+                          {prereq.completedCount}/{prereq.requiredCount} dailies
+                        </span>
+                      </div>
+                      <h3 className="mt-1.5 text-sm font-semibold text-parchment">{wq.title}</h3>
+                      <p className="mt-1 text-xs text-ash">{wq.description}</p>
                     </div>
-                    <h3 className="mt-1 text-sm font-semibold text-parchment">{wq.title}</h3>
-                    <p className="mt-1 text-xs text-ash">{wq.description}</p>
                     <button
                       type="button"
                       disabled={done || state.punishmentLocked}
                       onClick={() => setActiveProofQuest(wq)}
-                      className="mt-3 w-full rounded-lg border border-white/15 px-3 py-2 text-xs font-medium text-parchment hover:border-amber-lantern disabled:opacity-40"
+                      className="mt-4 w-full rounded-lg border border-white/15 px-3 py-2 text-xs font-medium text-parchment hover:border-amber-lantern disabled:opacity-40"
                     >
-                      {done ? "Completed" : "Log Proof"}
+                      {done ? "Completed" : "Log Measurable Proof"}
                     </button>
                   </div>
                 );
@@ -774,6 +1105,7 @@ function TodayContent() {
                     <div className="flex shrink-0 items-center gap-2">
                       <QuestFocusTimer
                         quest={q}
+                        estimatedMinutes={q.estimatedMinutes}
                         disabled={done}
                         onTimerComplete={handleTimerComplete}
                       />
@@ -802,6 +1134,7 @@ function TodayContent() {
         <ProofModal
           quest={activeProofQuest}
           skill={skillMap.get(activeProofQuest.skillId)}
+          state={state}
           onClose={() => setActiveProofQuest(null)}
           onSubmit={(proof) => {
             const res = submitQuestProof(activeProofQuest.id, proof);
@@ -850,8 +1183,8 @@ function TodayContent() {
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                disabled={state.innRestTokens <= 0 || isInnRestToday}
-                onClick={() => handleScheduleRest(state.currentDayKey)}
+                disabled={state.innRestTokens <= 0 || isInnRestToday || isDayClosed}
+                onClick={() => handleScheduleRest(todayKey)}
                 className="rounded-xl border border-white/12 bg-white/[0.03] px-3 py-2.5 text-xs font-medium text-parchment hover:border-amber-lantern disabled:opacity-40"
               >
                 Pause Today
@@ -859,7 +1192,7 @@ function TodayContent() {
               <button
                 type="button"
                 disabled={state.innRestTokens <= 0}
-                onClick={() => handleScheduleRest(addDaysToDayKey(state.currentDayKey, 1))}
+                onClick={() => handleScheduleRest(addDaysToDayKey(todayKey, 1))}
                 className="rounded-xl border border-white/12 bg-white/[0.03] px-3 py-2.5 text-xs font-medium text-parchment hover:border-amber-lantern disabled:opacity-40"
               >
                 Pause Tomorrow

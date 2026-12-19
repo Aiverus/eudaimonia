@@ -6,9 +6,27 @@ import type {
   JudgmentSummary,
   LedgerEvent,
   Quest,
+  QuestProofInput,
+  RecentQuestEntry,
 } from "./types";
-import { addDaysToDayKey, applyDailyDecay } from "./decay";
+import {
+  addDaysToDayKey,
+  applyDailyDecay,
+  daysBetweenDayKeys,
+  getLocalDateKey,
+} from "./decay";
 import { applySkillXp } from "./xp";
+import {
+  getBossCriteriaStatus,
+  validateDailyProof,
+  validateWeeklyProof,
+} from "./calibration";
+import {
+  buildServesGoalLabel,
+  getQuestDomainForSkill,
+  pruneRecentQuestEntries,
+  selectRotatedQuestForSkill,
+} from "./questLibrary";
 
 export const INN_REST_TOKEN_CAP = 3;
 export const DAYS_PER_INN_REST_TOKEN = 10;
@@ -17,6 +35,9 @@ export function swearMorningOath(
   state: CharacterState,
   nowIso: string = new Date().toISOString()
 ): CharacterState {
+  if (state.closedDayKey === state.currentDayKey) {
+    return state;
+  }
   if (state.oathSwornDayKey === state.currentDayKey) {
     return state;
   }
@@ -56,13 +77,28 @@ export function scheduleInnRest(
   nowIso: string = new Date().toISOString()
 ): { state: CharacterState; error?: string } {
   if (state.innRestTokens <= 0) {
-    return { state, error: "You have no Inn Rest Tokens available. Earn 1 per 10 disciplined days." };
+    return {
+      state,
+      error: "You have no Inn Rest Tokens available. Earn 1 per 10 disciplined days.",
+    };
   }
   if (targetDayKey < state.currentDayKey) {
-    return { state, error: "Inn Rest Tokens must be activated in advance - never retroactively." };
+    return {
+      state,
+      error: "Inn Rest Tokens must be activated in advance - never retroactively.",
+    };
+  }
+  if (state.closedDayKey === targetDayKey) {
+    return {
+      state,
+      error: "Today is already closed. Schedule your Rest Shield for a future day.",
+    };
   }
   if (targetDayKey > addDaysToDayKey(state.currentDayKey, 7)) {
-    return { state, error: "You can only schedule a Rest Shield up to 7 days ahead." };
+    return {
+      state,
+      error: "You can only schedule a Rest Shield up to 7 days ahead.",
+    };
   }
   if (
     state.innRestScheduledForDayKey &&
@@ -115,6 +151,7 @@ export function addSideQuest(
     status: "pending",
     dueDate: state.currentDayKey,
     chapterIndex: state.activeChapterIndex,
+    servesGoal: buildServesGoalLabel(state),
     createdAt: nowIso,
   };
 
@@ -127,12 +164,9 @@ export function addSideQuest(
 export function completeQuest(
   state: CharacterState,
   questId: string,
-  proof: {
-    proofText: string;
-    proofUrl?: string;
-    proofImageDataUrl?: string;
-  },
-  nowIso: string = new Date().toISOString()
+  proof: QuestProofInput,
+  nowIso: string = new Date().toISOString(),
+  todayKey: string = getLocalDateKey()
 ): { state: CharacterState; events: LedgerEvent[]; error?: string } {
   const quest = state.quests.find((q) => q.id === questId);
   if (!quest) {
@@ -143,6 +177,22 @@ export function completeQuest(
   }
   if (quest.status === "missed") {
     return { state, events: [], error: "Missed quests are sealed after Midnight Judgment." };
+  }
+
+  // Real-time day lock & future-date guard for Daily Quests
+  if (quest.type === "daily" && quest.dueDate > todayKey) {
+    return {
+      state,
+      events: [],
+      error: `Cannot complete a future daily quest (${quest.dueDate}) before its scheduled date.`,
+    };
+  }
+  if (quest.type === "daily" && state.closedDayKey === todayKey) {
+    return {
+      state,
+      events: [],
+      error: `Day ${todayKey} is already closed. Wait until local midnight to log tomorrow's quests.`,
+    };
   }
 
   // Enforce Progression Lock during active Punishment Quest
@@ -156,22 +206,39 @@ export function completeQuest(
   }
 
   const trimmedProof = proof.proofText.trim();
+  let bossCriteriaMet: number | undefined;
+  let bossCriteriaTotal: number | undefined;
+
   if (quest.type === "boss") {
-    const hasAttachment = Boolean(proof.proofUrl?.trim() || proof.proofImageDataUrl);
-    if (trimmedProof.length < 20 && !hasAttachment) {
+    const bossStatus = getBossCriteriaStatus(state, quest, proof);
+    if (!bossStatus.allMet) {
+      const missing = bossStatus.criteria.find((c) => !c.met);
       return {
         state,
         events: [],
-        error:
-          "Boss Quests require deeper proof: write at least 20 characters explaining your deliverable or attach a link/photo.",
+        error: `Boss Quest requires all ${bossStatus.totalCount} criteria (${bossStatus.metCount}/${bossStatus.totalCount} met). Missing: ${missing?.label ?? "deliverable criteria"}.`,
       };
     }
-  } else if (trimmedProof.length < 6) {
-    return {
-      state,
-      events: [],
-      error: "Write a brief 1-line proof note of what you actually did to claim XP.",
-    };
+    bossCriteriaMet = bossStatus.metCount;
+    bossCriteriaTotal = bossStatus.totalCount;
+  } else if (quest.type === "weekly") {
+    const weeklyCheck = validateWeeklyProof(state, quest, proof);
+    if (!weeklyCheck.valid) {
+      return {
+        state,
+        events: [],
+        error: weeklyCheck.error,
+      };
+    }
+  } else {
+    const dailyCheck = validateDailyProof(trimmedProof);
+    if (!dailyCheck.valid) {
+      return {
+        state,
+        events: [],
+        error: dailyCheck.error,
+      };
+    }
   }
 
   const newEvents: LedgerEvent[] = [];
@@ -198,6 +265,11 @@ export function completeQuest(
           proofText: trimmedProof,
           proofUrl: proof.proofUrl?.trim() || undefined,
           proofImageDataUrl: proof.proofImageDataUrl || undefined,
+          proofOutcomeMetric: proof.proofOutcomeMetric?.trim() || undefined,
+          proofPrerequisiteOverride: proof.proofPrerequisiteOverride?.trim() || undefined,
+          proofReflection: proof.proofReflection?.trim() || undefined,
+          proofCriteriaMet: bossCriteriaMet ?? q.proofCriteriaMet,
+          proofCriteriaTotal: bossCriteriaTotal ?? q.proofCriteriaTotal,
           completedAt: nowIso,
         }
       : q
@@ -237,7 +309,10 @@ export function completeQuest(
 
     // Advance chapter if all bosses in current chapter are defeated
     const remainingChapterBosses = updatedQuests.filter(
-      (q) => q.type === "boss" && q.chapterIndex === state.activeChapterIndex && q.status !== "completed"
+      (q) =>
+        q.type === "boss" &&
+        q.chapterIndex === state.activeChapterIndex &&
+        q.status !== "completed"
     );
     if (remainingChapterBosses.length === 0) {
       const nextIndex = state.activeChapterIndex + 1;
@@ -361,42 +436,209 @@ export function buildDefaultPunishmentQuest(
   };
 }
 
+/**
+ * Spawns rotated daily quests for `targetDayKey` using the anti-repetition quest library
+ * and records chosen templates into `recentQuestIds` (pruning entries older than 14 days).
+ */
 export function spawnDailyQuestsForDay(
   state: CharacterState,
   targetDayKey: string,
   nowIso: string = new Date().toISOString()
-): Quest[] {
-  const existingTemplates = new Set(
+): { quests: Quest[]; recentQuestIds: Record<string, RecentQuestEntry[]> } {
+  const existingSkillIds = new Set(
+    state.quests
+      .filter((q) => q.type === "daily" && q.dueDate === targetDayKey)
+      .map((q) => q.skillId)
+  );
+  const existingTemplateIds = new Set(
     state.quests
       .filter((q) => q.type === "daily" && q.dueDate === targetDayKey && q.templateId)
-      .map((q) => q.templateId)
+      .map((q) => q.templateId!)
   );
 
   const activeTemplates = state.dailyTemplates.filter(
     (t) => t.chapterIndex <= state.activeChapterIndex
   );
 
-  const newQuests: Quest[] = [];
-  for (const tpl of activeTemplates) {
-    if (existingTemplates.has(tpl.id)) continue;
-    newQuests.push({
-      id: `q_day_${targetDayKey}_${tpl.id}`,
-      templateId: tpl.id,
-      type: "daily",
-      title: tpl.title,
-      description: tpl.description,
-      skillId: tpl.skillId,
-      xpReward: tpl.xpReward,
-      difficulty: tpl.difficulty,
-      status: "pending",
-      dueDate: targetDayKey,
-      chapterIndex: tpl.chapterIndex,
-      createdAt: nowIso,
-    });
+  const nextRecentQuestIds: Record<string, RecentQuestEntry[]> = {};
+  for (const [domain, entries] of Object.entries(state.recentQuestIds ?? {})) {
+    nextRecentQuestIds[domain] = pruneRecentQuestEntries(entries, targetDayKey, 14);
   }
-  return newQuests;
+
+  let workingState: CharacterState = {
+    ...state,
+    recentQuestIds: nextRecentQuestIds,
+  };
+
+  const newQuests: Quest[] = [];
+  const usedTodayTemplateIds = Array.from(existingTemplateIds);
+
+  for (const tpl of activeTemplates) {
+    if (existingSkillIds.has(tpl.skillId)) continue;
+    existingSkillIds.add(tpl.skillId);
+
+    const skill = state.skills.find((s) => s.id === tpl.skillId);
+    if (skill) {
+      const rotated = selectRotatedQuestForSkill(
+        workingState,
+        skill,
+        targetDayKey,
+        usedTodayTemplateIds,
+        { nowIso }
+      );
+      newQuests.push(rotated);
+
+      if (rotated.templateId && rotated.mechanic) {
+        usedTodayTemplateIds.push(rotated.templateId);
+        const domain = getQuestDomainForSkill(skill);
+        const prevDomainEntries = nextRecentQuestIds[domain] ?? [];
+        nextRecentQuestIds[domain] = pruneRecentQuestEntries(
+          [
+            ...prevDomainEntries,
+            {
+              templateId: rotated.templateId,
+              mechanic: rotated.mechanic,
+              dayKey: targetDayKey,
+            },
+          ],
+          targetDayKey,
+          14
+        );
+        workingState = {
+          ...workingState,
+          recentQuestIds: nextRecentQuestIds,
+        };
+      }
+    } else {
+      newQuests.push({
+        id: `q_day_${targetDayKey}_${tpl.id}`,
+        templateId: tpl.id,
+        type: "daily",
+        title: tpl.title,
+        description: tpl.description,
+        skillId: tpl.skillId,
+        xpReward: tpl.xpReward,
+        difficulty: tpl.difficulty,
+        status: "pending",
+        dueDate: targetDayKey,
+        chapterIndex: tpl.chapterIndex,
+        servesGoal: buildServesGoalLabel(state),
+        createdAt: nowIso,
+      });
+    }
+  }
+
+  return {
+    quests: newQuests,
+    recentQuestIds: nextRecentQuestIds,
+  };
 }
 
+/**
+ * Rerolls a single pending/locked_in daily quest for `todayKey` (max 1 reroll per quest per day),
+ * pulling a fresh unused template from the same domain and adaptive tier.
+ */
+export function rerollDailyQuest(
+  state: CharacterState,
+  questId: string,
+  todayKey: string = getLocalDateKey(),
+  nowIso: string = new Date().toISOString()
+): { state: CharacterState; error?: string } {
+  if (state.closedDayKey === todayKey) {
+    return {
+      state,
+      error: "Today is already closed. Quests cannot be rerolled after closing the day.",
+    };
+  }
+
+  const quest = state.quests.find((q) => q.id === questId);
+  if (!quest) {
+    return { state, error: "Quest not found." };
+  }
+  if (quest.type !== "daily") {
+    return { state, error: "Only daily quests can be rerolled." };
+  }
+  if (quest.dueDate !== todayKey) {
+    return { state, error: "Only today's daily quests can be rerolled." };
+  }
+  if (quest.status === "completed" || quest.status === "missed") {
+    return { state, error: "Completed or missed quests cannot be rerolled." };
+  }
+
+  const rerolledToday = state.rerollsUsedByDay?.[todayKey] ?? [];
+  if (quest.rerolled || rerolledToday.includes(quest.id)) {
+    return {
+      state,
+      error: "This quest has already been rerolled today (limit: 1 reroll per quest per day).",
+    };
+  }
+
+  const skill = state.skills.find((s) => s.id === quest.skillId);
+  if (!skill) {
+    return { state, error: "Skill not found for quest." };
+  }
+
+  const excludeTemplateIds = state.quests
+    .filter((q) => q.type === "daily" && q.dueDate === todayKey && q.templateId)
+    .map((q) => q.templateId!);
+
+  const replacement = selectRotatedQuestForSkill(
+    state,
+    skill,
+    todayKey,
+    excludeTemplateIds,
+    {
+      avoidMechanic: quest.mechanic,
+      preferredTier: quest.tier,
+      nowIso,
+    }
+  );
+
+  const updatedQuest: Quest = {
+    ...replacement,
+    id: quest.id,
+    status: quest.status,
+    rerolled: true,
+  };
+
+  const domain = getQuestDomainForSkill(skill);
+  const nextRecentQuestIds: Record<string, RecentQuestEntry[]> = {};
+  for (const [dom, entries] of Object.entries(state.recentQuestIds ?? {})) {
+    nextRecentQuestIds[dom] = pruneRecentQuestEntries(entries, todayKey, 14);
+  }
+  if (updatedQuest.templateId && updatedQuest.mechanic) {
+    nextRecentQuestIds[domain] = pruneRecentQuestEntries(
+      [
+        ...(nextRecentQuestIds[domain] ?? []),
+        {
+          templateId: updatedQuest.templateId,
+          mechanic: updatedQuest.mechanic,
+          dayKey: todayKey,
+        },
+      ],
+      todayKey,
+      14
+    );
+  }
+
+  const nextRerollsByDay: Record<string, string[]> = {};
+  for (const [day, ids] of Object.entries(state.rerollsUsedByDay ?? {})) {
+    const age = daysBetweenDayKeys(day, todayKey);
+    if (age >= 0 && age <= 14) {
+      nextRerollsByDay[day] = ids;
+    }
+  }
+  nextRerollsByDay[todayKey] = [...(nextRerollsByDay[todayKey] ?? []), quest.id];
+
+  return {
+    state: {
+      ...state,
+      quests: state.quests.map((q) => (q.id === quest.id ? updatedQuest : q)),
+      recentQuestIds: nextRecentQuestIds,
+      rerollsUsedByDay: nextRerollsByDay,
+    },
+  };
+}
 
 const MAX_EVENTS = 1200;
 const STALE_QUEST_DAYS = 30;
@@ -428,7 +670,10 @@ function rollWeeklyQuests(quests: Quest[], nextDayKey: string, nowIso: string): 
   if (latest.dueDate >= nextDayKey) return quests;
 
   const closed = quests.map((q) =>
-    q.type === "weekly" && q.status !== "completed" && q.status !== "missed" && q.dueDate < nextDayKey
+    q.type === "weekly" &&
+    q.status !== "completed" &&
+    q.status !== "missed" &&
+    q.dueDate < nextDayKey
       ? { ...q, status: "missed" as const }
       : q
   );
@@ -446,19 +691,87 @@ function rollWeeklyQuests(quests: Quest[], nextDayKey: string, nowIso: string): 
       proofText: undefined,
       proofUrl: undefined,
       proofImageDataUrl: undefined,
+      proofOutcomeMetric: undefined,
+      proofPrerequisiteOverride: undefined,
+      proofReflection: undefined,
       completedAt: undefined,
       createdAt: nowIso,
     },
   ];
 }
 
-export interface JudgmentOptions {
-  /** Treat the day as a penalty-free rest day without spending a Rest Shield (used for Day 1). */
-  grace?: boolean;
+function pruneStaleQuests(quests: Quest[], referenceDayKey: string): Quest[] {
+  const staleCutoff = addDaysToDayKey(referenceDayKey, -STALE_QUEST_DAYS);
+  return quests.filter(
+    (q) =>
+      !(
+        (q.type === "daily" || q.type === "side") &&
+        q.status !== "completed" &&
+        q.dueDate < staleCutoff
+      )
+  );
 }
 
 /**
- * Executes strict Midnight Judgment for state.currentDayKey and advances to the next calendar day.
+ * Cleanly rolls a previously-closed day forward to `nextDayKey` without double-judging it,
+ * renewing weekly challenges and spawning fresh rotated dailies for `nextDayKey`.
+ */
+function advanceClosedDayToNext(
+  state: CharacterState,
+  nowIso: string
+): CharacterState {
+  const nextDayKey = addDaysToDayKey(state.currentDayKey, 1);
+  let quests = rollWeeklyQuests(state.quests, nextDayKey, nowIso);
+  quests = pruneStaleQuests(quests, nextDayKey);
+
+  const advancedBase: CharacterState = {
+    ...state,
+    currentDayKey: nextDayKey,
+    closedDayKey: undefined,
+    oathSwornDayKey: undefined,
+    quests,
+  };
+
+  const spawned = spawnDailyQuestsForDay(advancedBase, nextDayKey, nowIso);
+  return {
+    ...advancedBase,
+    recentQuestIds: spawned.recentQuestIds,
+    quests: [...spawned.quests, ...advancedBase.quests],
+  };
+}
+
+export interface JudgmentOptions {
+  /** Treat the day as a penalty-free rest day without spending a Rest Shield (used for Day 1). */
+  grace?: boolean;
+  /** Lock currentDayKey to real-time today (default true). When true, closes today without advancing to tomorrow. */
+  realTimeLock?: boolean;
+  /** Internal rollover flag used by reconcileToToday/settleOverdueDays to advance to nextDayKey and spawn dailies. */
+  advanceDay?: boolean;
+  /** Explicit local today date key (defaults to getLocalDateKey()). */
+  todayKey?: string;
+}
+
+function buildEmptySummary(judgedDayKey: string, state: CharacterState): JudgmentSummary {
+  return {
+    judgedDayKey,
+    nextDayKey: judgedDayKey,
+    dayStatus: "partial",
+    completedCount: 0,
+    missedCount: 0,
+    xpEarnedToday: 0,
+    xpDecayed: 0,
+    deLeveledSkills: [],
+    punishmentTriggered: false,
+    innRestProtected: false,
+    innRestEarned: false,
+    newStreak: state.disciplinedStreak,
+  };
+}
+
+/**
+ * Executes strict Midnight Judgment for state.currentDayKey.
+ * With default real-time locking (`options.realTimeLock !== false` and `!options.advanceDay`),
+ * seals `closedDayKey = judgedDayKey` without advancing `currentDayKey` to tomorrow or spawning tomorrow's quests.
  */
 export function runMidnightJudgment(
   state: CharacterState,
@@ -475,8 +788,27 @@ export function runMidnightJudgment(
   },
   nowIso: string = new Date().toISOString(),
   options: JudgmentOptions = {}
-): { state: CharacterState; summary: JudgmentSummary } {
+): { state: CharacterState; summary: JudgmentSummary; error?: string } {
   const judgedDayKey = state.currentDayKey;
+  const realTodayKey = options.todayKey ?? getLocalDateKey();
+  const shouldAdvance = options.advanceDay === true || options.realTimeLock === false;
+
+  if (options.realTimeLock !== false && judgedDayKey > realTodayKey) {
+    return {
+      state,
+      summary: buildEmptySummary(judgedDayKey, state),
+      error: `Cannot close future day ${judgedDayKey} before ${realTodayKey}.`,
+    };
+  }
+
+  if (state.closedDayKey === judgedDayKey) {
+    return {
+      state,
+      summary: buildEmptySummary(judgedDayKey, state),
+      error: `Day ${judgedDayKey} is already closed. Wait until local midnight to begin tomorrow.`,
+    };
+  }
+
   const nextDayKey = addDaysToDayKey(judgedDayKey, 1);
   const hasScheduledRest = state.innRestScheduledForDayKey === judgedDayKey;
   const isInnRestDay = hasScheduledRest || Boolean(options.grace);
@@ -639,7 +971,11 @@ export function runMidnightJudgment(
     status: dayStatus,
     winNote:
       reflection?.winNote?.trim() ||
-      (options.grace ? "Day 1 grace - first day is penalty-free." : isInnRestDay ? "Rested at the Inn." : "No check-in logged."),
+      (options.grace
+        ? "Day 1 grace - first day is penalty-free."
+        : isInnRestDay
+        ? "Rested at the Inn."
+        : "No check-in logged."),
     obstacleNote: reflection?.obstacleNote?.trim() || "None noted.",
     disciplineRating: Math.max(
       1,
@@ -654,49 +990,71 @@ export function runMidnightJudgment(
     verdictNote: reflection?.verdictNote,
   };
 
-  // Housekeeping: renew the weekly challenge and drop stale unfinished dailies/side quests so the
-  // saved state (localStorage / cloud JSON) doesn't grow without bound.
-  updatedQuests = rollWeeklyQuests(updatedQuests, nextDayKey, nowIso);
-  const staleCutoff = addDaysToDayKey(nextDayKey, -STALE_QUEST_DAYS);
-  updatedQuests = updatedQuests.filter(
-    (q) =>
-      !((q.type === "daily" || q.type === "side") && q.status !== "completed" && q.dueDate < staleCutoff)
-  );
-
   const scheduledRestConsumed =
     state.innRestScheduledForDayKey !== undefined &&
     state.innRestScheduledForDayKey <= judgedDayKey;
 
-  const nextStateBase: CharacterState = {
-    ...state,
-    currentDayKey: nextDayKey,
-    innRestTokens,
-    innRestScheduledForDayKey: scheduledRestConsumed ? undefined : state.innRestScheduledForDayKey,
-    disciplinedStreak,
-    bestStreak,
-    disciplinedDaysTowardsToken,
-    totalDisciplinedDays,
-    punishmentLocked,
-    activePunishmentQuestId,
-    oathSwornDayKey: undefined,
-    skills: updatedSkills,
-    quests: updatedQuests,
-    dailyLogs: [...state.dailyLogs.filter((l) => l.dayKey !== judgedDayKey), dailyLog],
-    events: capEvents([...state.events, ...newEvents]),
-  };
+  let finalState: CharacterState;
 
-  const spawnedNextDailies = spawnDailyQuestsForDay(nextStateBase, nextDayKey, nowIso);
+  if (shouldAdvance) {
+    updatedQuests = rollWeeklyQuests(updatedQuests, nextDayKey, nowIso);
+    updatedQuests = pruneStaleQuests(updatedQuests, nextDayKey);
 
-  const finalState: CharacterState = {
-    ...nextStateBase,
-    quests: [...spawnedNextDailies, ...nextStateBase.quests],
-  };
+    const nextStateBase: CharacterState = {
+      ...state,
+      currentDayKey: nextDayKey,
+      closedDayKey: undefined,
+      innRestTokens,
+      innRestScheduledForDayKey: scheduledRestConsumed
+        ? undefined
+        : state.innRestScheduledForDayKey,
+      disciplinedStreak,
+      bestStreak,
+      disciplinedDaysTowardsToken,
+      totalDisciplinedDays,
+      punishmentLocked,
+      activePunishmentQuestId,
+      oathSwornDayKey: undefined,
+      skills: updatedSkills,
+      quests: updatedQuests,
+      dailyLogs: [...state.dailyLogs.filter((l) => l.dayKey !== judgedDayKey), dailyLog],
+      events: capEvents([...state.events, ...newEvents]),
+    };
+
+    const spawnedNext = spawnDailyQuestsForDay(nextStateBase, nextDayKey, nowIso);
+    finalState = {
+      ...nextStateBase,
+      recentQuestIds: spawnedNext.recentQuestIds,
+      quests: [...spawnedNext.quests, ...nextStateBase.quests],
+    };
+  } else {
+    // Real-time lock: seal today without advancing calendar date or spawning tomorrow's quests
+    finalState = {
+      ...state,
+      currentDayKey: judgedDayKey,
+      closedDayKey: judgedDayKey,
+      innRestTokens,
+      innRestScheduledForDayKey: scheduledRestConsumed
+        ? undefined
+        : state.innRestScheduledForDayKey,
+      disciplinedStreak,
+      bestStreak,
+      disciplinedDaysTowardsToken,
+      totalDisciplinedDays,
+      punishmentLocked,
+      activePunishmentQuestId,
+      skills: updatedSkills,
+      quests: updatedQuests,
+      dailyLogs: [...state.dailyLogs.filter((l) => l.dayKey !== judgedDayKey), dailyLog],
+      events: capEvents([...state.events, ...newEvents]),
+    };
+  }
 
   return {
     state: finalState,
     summary: {
       judgedDayKey,
-      nextDayKey,
+      nextDayKey: shouldAdvance ? nextDayKey : judgedDayKey,
       dayStatus,
       completedCount: completedMandatory.length,
       missedCount: isInnRestDay ? 0 : missedMandatory.length,
@@ -728,9 +1086,17 @@ export function settleOverdueDays(
   let guard = 0;
 
   while (current.currentDayKey < todayKey && guard < maxDays) {
+    if (current.closedDayKey === current.currentDayKey) {
+      current = advanceClosedDayToNext(current, nowIso);
+      guard += 1;
+      continue;
+    }
+
     const isFirstDay = current.currentDayKey === current.day1Snapshot.dayKey;
     const result = runMidnightJudgment(current, undefined, undefined, nowIso, {
       grace: isFirstDay,
+      advanceDay: true,
+      todayKey,
     });
     current = result.state;
     summaries.push(result.summary);
@@ -738,4 +1104,127 @@ export function settleOverdueDays(
   }
 
   return { state: current, summaries };
+}
+
+/**
+ * Reconciles persisted CharacterState to real-time local `todayKey`:
+ * - Clamps stale future dates safely without losing past history or completed quests.
+ * - Advances a closed past day cleanly without double-judging, then settles any unclosed overdue days.
+ * - Ensures today's rotated dailies exist when today is open.
+ */
+export function reconcileToToday(
+  state: CharacterState,
+  todayKey: string = getLocalDateKey(),
+  nowIso: string = new Date().toISOString()
+): { state: CharacterState; changed: boolean; summaries: JudgmentSummary[] } {
+  // Case 1: Stale future state from pre-lock bug -> clamp safely back to todayKey
+  if (state.currentDayKey > todayKey) {
+    const cleanedQuests = state.quests.filter(
+      (q) => !(q.type === "daily" && q.dueDate > todayKey && q.status !== "completed")
+    );
+    const hasTodayLog = state.dailyLogs.some((l) => l.dayKey === todayKey);
+    const closedDayKey = hasTodayLog ? todayKey : undefined;
+
+    let clamped: CharacterState = {
+      ...state,
+      currentDayKey: todayKey,
+      closedDayKey,
+      oathSwornDayKey:
+        state.oathSwornDayKey && state.oathSwornDayKey > todayKey
+          ? undefined
+          : state.oathSwornDayKey,
+      quests: cleanedQuests,
+    };
+
+    if (closedDayKey !== todayKey) {
+      const spawned = spawnDailyQuestsForDay(clamped, todayKey, nowIso);
+      if (spawned.quests.length > 0) {
+        clamped = {
+          ...clamped,
+          recentQuestIds: spawned.recentQuestIds,
+          quests: [...spawned.quests, ...clamped.quests],
+        };
+      }
+    }
+
+    return { state: clamped, changed: true, summaries: [] };
+  }
+
+  // Case 2: Past day(s) -> advance closed day cleanly without double-judging, settle remaining overdue days
+  if (state.currentDayKey < todayKey) {
+    let current = state;
+    const summaries: JudgmentSummary[] = [];
+
+    if (current.closedDayKey === current.currentDayKey) {
+      current = advanceClosedDayToNext(current, nowIso);
+    }
+
+    if (current.currentDayKey < todayKey) {
+      const settled = settleOverdueDays(current, todayKey, nowIso);
+      current = settled.state;
+      summaries.push(...settled.summaries);
+    }
+
+    if (current.closedDayKey && current.closedDayKey < todayKey) {
+      current = { ...current, closedDayKey: undefined };
+    }
+
+    if (current.closedDayKey !== todayKey) {
+      const spawned = spawnDailyQuestsForDay(current, todayKey, nowIso);
+      if (spawned.quests.length > 0) {
+        current = {
+          ...current,
+          recentQuestIds: spawned.recentQuestIds,
+          quests: [...spawned.quests, ...current.quests],
+        };
+      }
+    }
+
+    return { state: current, changed: true, summaries };
+  }
+
+  // Case 3: Already on todayKey -> ensure strict no-op unless hygiene/sync is needed
+  let current = state;
+  let changed = false;
+
+  const hasStrayFutureDailies = current.quests.some(
+    (q) => q.type === "daily" && q.dueDate > todayKey && q.status !== "completed"
+  );
+  if (hasStrayFutureDailies) {
+    current = {
+      ...current,
+      quests: current.quests.filter(
+        (q) => !(q.type === "daily" && q.dueDate > todayKey && q.status !== "completed")
+      ),
+    };
+    changed = true;
+  }
+
+  const hasTodayLog = current.dailyLogs.some((l) => l.dayKey === todayKey);
+  if (hasTodayLog && current.closedDayKey !== todayKey) {
+    current = { ...current, closedDayKey: todayKey };
+    changed = true;
+  }
+
+  if (current.closedDayKey !== todayKey) {
+    const hasTodayDailies = current.quests.some(
+      (q) => q.type === "daily" && q.dueDate === todayKey
+    );
+    const hasActiveTemplates = current.dailyTemplates.some(
+      (t) => t.chapterIndex <= current.activeChapterIndex
+    );
+    if (!hasTodayDailies && hasActiveTemplates) {
+      const spawned = spawnDailyQuestsForDay(current, todayKey, nowIso);
+      if (spawned.quests.length > 0) {
+        current = {
+          ...current,
+          recentQuestIds: spawned.recentQuestIds,
+          quests: [...spawned.quests, ...current.quests],
+        };
+        changed = true;
+      }
+    }
+  }
+
+  return { state: current, changed, summaries: [] };
 }

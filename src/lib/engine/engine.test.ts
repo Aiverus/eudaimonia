@@ -1,21 +1,43 @@
 import { describe, expect, it } from "vitest";
 import {
+  addDaysToDayKey,
   analyzeHabitPatterns,
+  applyCapacityMode,
   applyDailyDecay,
   applySkillXp,
   completeQuest,
+  computeAdaptiveDomainTier,
   computeAttributes,
   computeThenVsNow,
   createDay1Snapshot,
   DAYS_PER_INN_REST_TOKEN,
+  DEFAULT_REALITY_CALIBRATION,
+  evaluateTimeBudget,
+  getBossCriteriaStatus,
+  getLocalDateKey,
+  getLocalTodayDayKey,
   getSkillStatus,
+  getTemplatesForDomain,
+  getTodayBudgetMinutes,
+  getWeeklyPrerequisiteStatus,
+  getWeeklyRecalibrationSuggestions,
+  QUEST_LIBRARY,
+  reconcileToToday,
+  rerollDailyQuest,
   runMidnightJudgment,
   scheduleInnRest,
+  selectRotatedQuestForSkill,
   settleOverdueDays,
+  spawnDailyQuestsForDay,
   swearMorningOath,
+  updateRealityCalibration,
+  validateDailyProof,
   xpToNextLevel,
 } from "./index";
-import type { CharacterState, Skill } from "./types";
+import type { CharacterState, Quest, Skill } from "./types";
+
+const BASE_TODAY = "2026-12-01";
+const BASE_NOW_ISO = "2026-12-01T18:00:00.000Z";
 
 function makeBaseSkill(overrides: Partial<Skill> = {}): Skill {
   return {
@@ -29,7 +51,7 @@ function makeBaseSkill(overrides: Partial<Skill> = {}): Skill {
     currentXp: 0,
     totalXpEarned: 0,
     decayGraceDays: 3,
-    lastPracticedDate: "2026-12-01",
+    lastPracticedDate: BASE_TODAY,
     chapterIndex: 1,
     ...overrides,
   };
@@ -38,7 +60,7 @@ function makeBaseSkill(overrides: Partial<Skill> = {}): Skill {
 function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState {
   const skill = makeBaseSkill();
   const snapshot = createDay1Snapshot({
-    dayKey: "2026-12-01",
+    dayKey: BASE_TODAY,
     vision5Yr: "Become a disciplined senior systems engineer and run a marathon.",
     day1Oath: "Show up every single evening.",
     archetypeClass: "Arcane Engineer",
@@ -50,9 +72,9 @@ function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState 
     displayName: "Traveler",
     mode: "guest",
     createdAt: "2026-12-01T08:00:00.000Z",
-    currentDayKey: "2026-12-01",
+    currentDayKey: BASE_TODAY,
     vision5Yr: snapshot.vision5Yr,
-    currentBaseline: "CS student",
+    currentBaseline: "CS student balancing lectures and side projects",
     day1Oath: snapshot.day1Oath,
     archetypeClass: "Arcane Engineer",
     archetypeTitle: "Novice Forgemaster",
@@ -64,6 +86,7 @@ function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState 
       intensity: "demanding",
       exclusions: "",
     },
+    realityCalibration: { ...DEFAULT_REALITY_CALIBRATION },
     innRestTokens: 1,
     disciplinedStreak: 0,
     bestStreak: 0,
@@ -112,7 +135,7 @@ function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState 
     quests: [
       {
         id: "q_day_1",
-        templateId: "tpl_1",
+        templateId: "lib_crf_01",
         type: "daily",
         title: "60m Deep Coding Session",
         description: "Write code with zero distractions.",
@@ -120,8 +143,12 @@ function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState 
         xpReward: 50,
         difficulty: "medium",
         status: "pending",
-        dueDate: "2026-12-01",
+        dueDate: BASE_TODAY,
         chapterIndex: 1,
+        mechanic: "execute",
+        tier: 1,
+        estimatedMinutes: 60,
+        servesGoal: "Chapter 1: Ship Full-Stack Capstone",
         createdAt: "2026-12-01T08:00:00.000Z",
       },
       {
@@ -145,13 +172,30 @@ function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState 
   };
 }
 
+const VALID_BOSS_PROOF = {
+  proofText: "Deployed the full-stack capstone application with CI pipeline and demo walkthrough.",
+  proofUrl: "https://example.com/capstone",
+  proofOutcomeMetric: "14 active beta users and 99.9% uptime across week 1",
+  proofReflection:
+    "Shipping weekly smaller milestones eliminated perfectionism and kept architecture simple.",
+};
+
 describe("Eudaimonia Pure RPG Engine", () => {
+  it("formats local calendar dates via getLocalDateKey without UTC shift", () => {
+    expect(getLocalTodayDayKey).toBe(getLocalDateKey);
+    const localLateEvening = new Date(2026, 11, 18, 23, 55, 0); // Dec 18, 2026 23:55 local
+    expect(getLocalDateKey(localLateEvening)).toBe("2026-12-18");
+
+    const localEarlyMorning = new Date(2026, 0, 5, 0, 5, 0); // Jan 5, 2026 00:05 local
+    expect(getLocalDateKey(localEarlyMorning)).toBe("2026-01-05");
+  });
+
   it("levels up skills smoothly and emits level_up events", () => {
     const skill = makeBaseSkill({ level: 1, currentXp: 80 });
     const needed = xpToNextLevel(1); // 100
     expect(needed).toBe(100);
 
-    const res = applySkillXp(skill, 45, "2026-12-01");
+    const res = applySkillXp(skill, 45, BASE_TODAY);
     expect(res.skill.level).toBe(2);
     expect(res.skill.currentXp).toBe(25);
     expect(res.levelsGained).toBe(1);
@@ -162,7 +206,7 @@ describe("Eudaimonia Pure RPG Engine", () => {
     const neglected = makeBaseSkill({
       level: 2,
       currentXp: 10,
-      lastPracticedDate: "2026-12-01",
+      lastPracticedDate: BASE_TODAY,
       decayGraceDays: 3,
     });
 
@@ -176,100 +220,762 @@ describe("Eudaimonia Pure RPG Engine", () => {
     expect(decayed.events.some((e) => e.type === "de_level")).toBe(true);
   });
 
-  it("enforces tiered proof requirements on dailies and Boss Quests", () => {
+  it("locks today on Evening Check-In without advancing to tomorrow or spawning tomorrow's quests", () => {
     const state = swearMorningOath(makeBaseState());
-    const badDaily = completeQuest(state, "q_day_1", { proofText: "ok" });
+    const completed = completeQuest(
+      state,
+      "q_day_1",
+      { proofText: "Implemented API auth middleware and wrote 4 unit tests." },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    ).state;
+
+    const judged = runMidnightJudgment(
+      completed,
+      {
+        winNote: "Shipped auth middleware cleanly",
+        obstacleNote: "None",
+        disciplineRating: 5,
+      },
+      undefined,
+      BASE_NOW_ISO,
+      { todayKey: BASE_TODAY }
+    );
+
+    expect(judged.error).toBeUndefined();
+    expect(judged.state.currentDayKey).toBe(BASE_TODAY);
+    expect(judged.state.closedDayKey).toBe(BASE_TODAY);
+    expect(judged.summary.nextDayKey).toBe(BASE_TODAY);
+    expect(
+      judged.state.quests.some((q) => q.type === "daily" && q.dueDate === "2026-12-02")
+    ).toBe(false);
+
+    // Double-closing the same day must be rejected
+    const doubleClose = runMidnightJudgment(judged.state, undefined, undefined, BASE_NOW_ISO, {
+      todayKey: BASE_TODAY,
+    });
+    expect(doubleClose.error).toBeDefined();
+
+    // Closing a future day must be rejected
+    const futureState = makeBaseState({ currentDayKey: "2026-12-05" });
+    const futureClose = runMidnightJudgment(futureState, undefined, undefined, BASE_NOW_ISO, {
+      todayKey: BASE_TODAY,
+    });
+    expect(futureClose.error).toBeDefined();
+  });
+
+  it("guards completeQuest against future daily dates and closed-day mutations", () => {
+    const futureDaily: Quest = {
+      id: "q_future_1",
+      type: "daily",
+      title: "Tomorrow's Build Block",
+      description: "Scheduled for tomorrow.",
+      skillId: "skill_code",
+      xpReward: 50,
+      difficulty: "medium",
+      status: "pending",
+      dueDate: "2026-12-02",
+      chapterIndex: 1,
+      createdAt: BASE_NOW_ISO,
+    };
+
+    const state = makeBaseState({ quests: [...makeBaseState().quests, futureDaily] });
+    const futureAttempt = completeQuest(
+      state,
+      "q_future_1",
+      { proofText: "Tried completing tomorrow's quest early before midnight." },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
+    expect(futureAttempt.error).toContain("future");
+
+    const closedState = makeBaseState({ closedDayKey: BASE_TODAY });
+    const closedAttempt = completeQuest(
+      closedState,
+      "q_day_1",
+      { proofText: "Tried completing a daily quest after closing today." },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
+    expect(closedAttempt.error).toContain("closed");
+  });
+
+  it("clamps persisted future states safely via reconcileToToday without losing history", () => {
+    const base = makeBaseState({
+      currentDayKey: "2026-12-04", // stale future state from old bug
+      dailyLogs: [
+        {
+          dayKey: "2026-11-30",
+          status: "disciplined",
+          winNote: "Completed yesterday's coding block cleanly.",
+          obstacleNote: "None",
+          disciplineRating: 5,
+          xpEarned: 50,
+          xpDecayed: 0,
+          completedCount: 1,
+          missedCount: 0,
+          judgedAt: "2026-11-30T23:55:00.000Z",
+        },
+        {
+          dayKey: BASE_TODAY,
+          status: "disciplined",
+          winNote: "Closed today already.",
+          obstacleNote: "None",
+          disciplineRating: 5,
+          xpEarned: 50,
+          xpDecayed: 0,
+          completedCount: 1,
+          missedCount: 0,
+          judgedAt: BASE_NOW_ISO,
+        },
+      ],
+      events: [
+        {
+          id: "evt_past_1",
+          type: "xp_gain",
+          dayKey: "2026-11-30",
+          timestamp: "2026-11-30T19:00:00.000Z",
+          title: "+50 XP in Systems Coding",
+          detail: "Preserved history",
+          xpDelta: 50,
+        },
+      ],
+      quests: [
+        {
+          ...makeBaseState().quests[0],
+          id: "q_completed_past",
+          status: "completed",
+          dueDate: "2026-11-30",
+          proofText: "Shipped clean parser module with full unit test coverage.",
+        },
+        {
+          ...makeBaseState().quests[0],
+          id: "q_future_stale",
+          status: "pending",
+          dueDate: "2026-12-04",
+        },
+        makeBaseState().quests[1],
+      ],
+    });
+
+    const reconciled = reconcileToToday(base, BASE_TODAY, BASE_NOW_ISO);
+    expect(reconciled.changed).toBe(true);
+    expect(reconciled.state.currentDayKey).toBe(BASE_TODAY);
+    expect(reconciled.state.closedDayKey).toBe(BASE_TODAY);
+    // Uncompleted future daily dropped
+    expect(reconciled.state.quests.some((q) => q.id === "q_future_stale")).toBe(false);
+    // Past completed quest, logs, and events preserved
+    expect(reconciled.state.quests.some((q) => q.id === "q_completed_past")).toBe(true);
+    expect(reconciled.state.dailyLogs).toHaveLength(2);
+    expect(reconciled.state.events.some((e) => e.id === "evt_past_1")).toBe(true);
+
+    // When today has NO log yet, clamping clears closedDayKey and spawns today's dailies
+    const openFuture = makeBaseState({
+      currentDayKey: "2026-12-03",
+      quests: [
+        {
+          ...makeBaseState().quests[0],
+          id: "q_future_only",
+          status: "pending",
+          dueDate: "2026-12-03",
+        },
+        makeBaseState().quests[1],
+      ],
+    });
+    const openReconciled = reconcileToToday(openFuture, BASE_TODAY, BASE_NOW_ISO);
+    expect(openReconciled.state.currentDayKey).toBe(BASE_TODAY);
+    expect(openReconciled.state.closedDayKey).toBeUndefined();
+    expect(
+      openReconciled.state.quests.some((q) => q.type === "daily" && q.dueDate === BASE_TODAY)
+    ).toBe(true);
+  });
+
+  it("rolls over cleanly via reconcileToToday after midnight without double-judging a closed day", () => {
+    const base = makeBaseState();
+    const completed = completeQuest(
+      base,
+      "q_day_1",
+      { proofText: "Built auth token refresh flow and verified with integration tests." },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    ).state;
+
+    // Close Day 1 in real-time lock mode
+    const closed = runMidnightJudgment(
+      completed,
+      { winNote: "Strong focus", obstacleNote: "None", disciplineRating: 5 },
+      undefined,
+      BASE_NOW_ISO,
+      { todayKey: BASE_TODAY }
+    ).state;
+
+    expect(closed.currentDayKey).toBe(BASE_TODAY);
+    expect(closed.closedDayKey).toBe(BASE_TODAY);
+    expect(closed.disciplinedStreak).toBe(1);
+    expect(closed.dailyLogs).toHaveLength(1);
+
+    // Same day reconcile is a strict no-op
+    const sameDay = reconcileToToday(closed, BASE_TODAY, BASE_NOW_ISO);
+    expect(sameDay.changed).toBe(false);
+
+    // Midnight passes -> 2026-12-02
+    const rolled = reconcileToToday(closed, "2026-12-02", "2026-12-02T00:05:00.000Z");
+    expect(rolled.changed).toBe(true);
+    expect(rolled.summaries).toHaveLength(0); // Day 1 was already judged, no double-judging!
+    expect(rolled.state.currentDayKey).toBe("2026-12-02");
+    expect(rolled.state.closedDayKey).toBeUndefined();
+    expect(rolled.state.disciplinedStreak).toBe(1);
+    expect(rolled.state.dailyLogs).toHaveLength(1);
+
+    const day2Dailies = rolled.state.quests.filter(
+      (q) => q.type === "daily" && q.dueDate === "2026-12-02"
+    );
+    expect(day2Dailies.length).toBe(1);
+    expect(day2Dailies[0].servesGoal).toBe("Chapter 1: Ship Full-Stack Capstone");
+    expect(day2Dailies[0].mechanic).toBeDefined();
+    expect(day2Dailies[0].estimatedMinutes).toBeGreaterThan(0);
+  });
+
+  it("enforces tiered proof validation for Daily, Weekly Stretch, and 90-Day Chapter Boss quests", () => {
+    // 1. Daily proof anti-filler & >=15 char guard
+    for (const filler of [
+      "ok",
+      "done",
+      "did it",
+      "completed",
+      "finished",
+      "yes",
+      "good",
+      "nice",
+      "aaaaaaaaaaaaaaa",
+      "done finished completed",
+    ]) {
+      expect(validateDailyProof(filler).valid).toBe(false);
+    }
+
+    const state = swearMorningOath(makeBaseState({ totalDisciplinedDays: 5 }));
+    const badDaily = completeQuest(
+      state,
+      "q_day_1",
+      { proofText: "done" },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
     expect(badDaily.error).toBeDefined();
 
-    const goodDaily = completeQuest(state, "q_day_1", {
-      proofText: "Implemented API auth middleware and wrote 4 unit tests.",
-    });
+    const goodDaily = completeQuest(
+      state,
+      "q_day_1",
+      { proofText: "Implemented API auth middleware and wrote 4 unit tests." },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
     expect(goodDaily.error).toBeUndefined();
     expect(goodDaily.state.skills[0].currentXp).toBe(50);
 
-    const badBoss = completeQuest(goodDaily.state, "q_boss_1", {
+    // 2. Weekly Stretch prerequisite + measurable outcome
+    const weeklyQuest: Quest = {
+      id: "q_week_1",
+      type: "weekly",
+      title: "Ship Weekly Build Log",
+      description: "Publish weekly summary.",
+      skillId: "skill_code",
+      xpReward: 110,
+      difficulty: "hard",
+      status: "pending",
+      dueDate: "2026-12-07",
+      chapterIndex: 1,
+      createdAt: BASE_NOW_ISO,
+    };
+    const withWeekly: CharacterState = {
+      ...goodDaily.state,
+      quests: [...goodDaily.state.quests, weeklyQuest],
+    };
+
+    const prereq = getWeeklyPrerequisiteStatus(withWeekly, weeklyQuest);
+    expect(prereq.requiredCount).toBe(5);
+    expect(prereq.completedCount).toBe(1);
+    expect(prereq.met).toBe(false);
+
+    // Blocked when prereq unmet and no override
+    const weeklyNoPrereq = completeQuest(
+      withWeekly,
+      "q_week_1",
+      {
+        proofText: "Published weekly engineering log covering auth refactor.",
+        proofOutcomeMetric: "1,100 words published with 6 peer comments",
+      },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
+    expect(weeklyNoPrereq.error).toContain("prerequisite");
+
+    // Blocked when measurable outcome missing even with override
+    const weeklyNoMetric = completeQuest(
+      withWeekly,
+      "q_week_1",
+      {
+        proofText: "Published weekly engineering log covering auth refactor.",
+        proofPrerequisiteOverride: "First week onboarding sprint, shipped full milestone early.",
+        proofOutcomeMetric: "good",
+      },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
+    expect(weeklyNoMetric.error).toContain("measurable");
+
+    // Succeeds with valid override + metric + summary
+    const weeklyOk = completeQuest(
+      withWeekly,
+      "q_week_1",
+      {
+        proofText: "Published weekly engineering log covering auth refactor.",
+        proofPrerequisiteOverride: "First week onboarding sprint, shipped full milestone early.",
+        proofOutcomeMetric: "1,100 words published with 6 peer comments",
+      },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
+    expect(weeklyOk.error).toBeUndefined();
+
+    // 3. Boss 4-criteria checklist
+    const bossQuest = weeklyOk.state.quests.find((q) => q.id === "q_boss_1")!;
+    const partialBossStatus = getBossCriteriaStatus(weeklyOk.state, bossQuest, {
       proofText: "done boss",
     });
-    expect(badBoss.error).toBeDefined();
+    expect(partialBossStatus.totalCount).toBe(4);
+    expect(partialBossStatus.metCount).toBe(1); // prerequisites met via totalDisciplinedDays: 5
+    expect(partialBossStatus.allMet).toBe(false);
 
-    const goodBoss = completeQuest(goodDaily.state, "q_boss_1", {
-      proofText: "Deployed the full-stack app to production with CI passing and demo video.",
-      proofUrl: "https://example.com/capstone",
-    });
+    const badBoss = completeQuest(
+      weeklyOk.state,
+      "q_boss_1",
+      { proofText: "done boss" },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
+    expect(badBoss.error).toContain("4 criteria");
+
+    const fullBossStatus = getBossCriteriaStatus(weeklyOk.state, bossQuest, VALID_BOSS_PROOF);
+    expect(fullBossStatus.metCount).toBe(4);
+    expect(fullBossStatus.allMet).toBe(true);
+
+    const goodBoss = completeQuest(
+      weeklyOk.state,
+      "q_boss_1",
+      VALID_BOSS_PROOF,
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
     expect(goodBoss.error).toBeUndefined();
     expect(goodBoss.state.activeChapterIndex).toBe(2);
     expect(goodBoss.state.chapters[1].status).toBe("active");
+    expect(
+      goodBoss.state.quests.find((q) => q.id === "q_boss_1")?.proofCriteriaMet
+    ).toBe(4);
   });
 
   it("locks Main/Boss quests on missed Midnight Judgment until Punishment Trial is cleared", () => {
-    const state = swearMorningOath(makeBaseState());
-    // Miss mandatory daily at midnight
-    const judged = runMidnightJudgment(state, {
-      winNote: "Studied a bit",
-      obstacleNote: "Procrastinated scrolling",
-      disciplineRating: 2,
-    });
+    const state = swearMorningOath(makeBaseState({ totalDisciplinedDays: 5 }));
+    const judged = runMidnightJudgment(
+      state,
+      {
+        winNote: "Studied a bit",
+        obstacleNote: "Procrastinated scrolling",
+        disciplineRating: 2,
+      },
+      undefined,
+      BASE_NOW_ISO,
+      { todayKey: BASE_TODAY }
+    );
 
     expect(judged.summary.punishmentTriggered).toBe(true);
     expect(judged.state.punishmentLocked).toBe(true);
     expect(judged.state.activePunishmentQuestId).toBeDefined();
-    expect(judged.state.currentDayKey).toBe("2026-12-02");
+    expect(judged.state.currentDayKey).toBe(BASE_TODAY);
+    expect(judged.state.closedDayKey).toBe(BASE_TODAY);
 
-    // Boss quest must be blocked while punishmentLocked
-    const blockedBoss = completeQuest(judged.state, "q_boss_1", {
-      proofText: "Trying to bypass punishment lock with a long deliverable description.",
-    });
+    const blockedBoss = completeQuest(
+      judged.state,
+      "q_boss_1",
+      VALID_BOSS_PROOF,
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
     expect(blockedBoss.error).toContain("locked");
 
-    // Complete Punishment Trial to unlock progression
-    const cleared = completeQuest(judged.state, judged.state.activePunishmentQuestId!, {
-      proofText: "Completed 60m phone-free deep coding block and documented architecture notes.",
-    });
+    const cleared = completeQuest(
+      judged.state,
+      judged.state.activePunishmentQuestId!,
+      {
+        proofText: "Completed 60m phone-free deep coding block and documented architecture notes.",
+      },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    );
     expect(cleared.error).toBeUndefined();
     expect(cleared.state.punishmentLocked).toBe(false);
     expect(cleared.state.activePunishmentQuestId).toBeUndefined();
   });
 
   it("earns Inn Rest Tokens after 10 disciplined days and freezes penalties when scheduled in advance", () => {
-    let state = makeBaseState({
+    const state = makeBaseState({
       innRestTokens: 0,
       disciplinedDaysTowardsToken: DAYS_PER_INN_REST_TOKEN - 1,
     });
-    const completed = completeQuest(state, "q_day_1", {
-      proofText: "Finished 60m coding session cleanly.",
-    }).state;
+    const completed = completeQuest(
+      state,
+      "q_day_1",
+      { proofText: "Finished 60m coding session cleanly and pushed PR." },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    ).state;
 
-    const judged = runMidnightJudgment(completed, {
-      winNote: "Crushed my session",
-      obstacleNote: "None",
-      disciplineRating: 5,
-    });
+    const judged = runMidnightJudgment(
+      completed,
+      {
+        winNote: "Crushed my session",
+        obstacleNote: "None",
+        disciplineRating: 5,
+      },
+      undefined,
+      BASE_NOW_ISO,
+      { todayKey: BASE_TODAY }
+    );
     expect(judged.summary.innRestEarned).toBe(true);
     expect(judged.state.innRestTokens).toBe(1);
 
+    // Roll over to 2026-12-02
+    const day2 = reconcileToToday(judged.state, "2026-12-02", "2026-12-02T08:00:00.000Z").state;
+
     // Reject retroactive Inn Rest
-    const retroactive = scheduleInnRest(judged.state, "2026-12-01");
+    const retroactive = scheduleInnRest(day2, BASE_TODAY);
     expect(retroactive.error).toBeDefined();
 
     // Schedule Inn Rest for today (2026-12-02) before midnight
-    const scheduled = scheduleInnRest(judged.state, "2026-12-02");
+    const scheduled = scheduleInnRest(day2, "2026-12-02");
     expect(scheduled.error).toBeUndefined();
     expect(scheduled.state.innRestTokens).toBe(0);
 
     // Midnight judgment on Inn Rest day preserves streak & avoids punishment even with 0 quests done
-    const restDayJudged = runMidnightJudgment(scheduled.state);
+    const restDayJudged = runMidnightJudgment(
+      scheduled.state,
+      undefined,
+      undefined,
+      "2026-12-02T23:50:00.000Z",
+      { todayKey: "2026-12-02" }
+    );
     expect(restDayJudged.summary.innRestProtected).toBe(true);
     expect(restDayJudged.summary.punishmentTriggered).toBe(false);
     expect(restDayJudged.state.disciplinedStreak).toBe(1);
   });
 
+  it("rotates daily quests across 7 consecutive days with zero template repeats and no consecutive same mechanic", () => {
+    // Verify rich seeded pools across all 5 attribute domains
+    expect(getTemplatesForDomain("charisma").length).toBe(12);
+    expect(getTemplatesForDomain("craft").length).toBe(10);
+    expect(getTemplatesForDomain("vitality").length).toBe(10);
+    expect(getTemplatesForDomain("intellect").length).toBe(10);
+    expect(getTemplatesForDomain("willpower").length).toBe(10);
+    expect(QUEST_LIBRARY.length).toBe(52);
+
+    const charismaSkill = makeBaseSkill({
+      id: "skill_outreach",
+      name: "Rhetoric & Outreach",
+      primaryAttribute: "charisma",
+    });
+    const vitalitySkill = makeBaseSkill({
+      id: "skill_vitality",
+      name: "Commander Vitality",
+      primaryAttribute: "vitality",
+    });
+
+    let state = makeBaseState({
+      skills: [makeBaseSkill(), charismaSkill, vitalitySkill],
+      dailyTemplates: [
+        {
+          id: "tpl_craft",
+          title: "Craft Daily",
+          description: "Build",
+          skillId: "skill_code",
+          xpReward: 50,
+          difficulty: "medium",
+          chapterIndex: 1,
+        },
+        {
+          id: "tpl_cha",
+          title: "Outreach Daily",
+          description: "Connect",
+          skillId: "skill_outreach",
+          xpReward: 45,
+          difficulty: "medium",
+          chapterIndex: 1,
+        },
+        {
+          id: "tpl_vit",
+          title: "Vitality Daily",
+          description: "Train",
+          skillId: "skill_vitality",
+          xpReward: 40,
+          difficulty: "easy",
+          chapterIndex: 1,
+        },
+      ],
+      quests: [makeBaseState().quests[1]],
+      realityCalibration: {
+        ...DEFAULT_REALITY_CALIBRATION,
+        constraints: "college campus evenings",
+      },
+    });
+
+    const seenTemplatesByDomain: Record<string, string[]> = {
+      craft: [],
+      charisma: [],
+      vitality: [],
+    };
+    const seenMechanicsByDomain: Record<string, string[]> = {
+      craft: [],
+      charisma: [],
+      vitality: [],
+    };
+
+    for (let dayOffset = 0; dayOffset < 7; dayOffset += 1) {
+      const dayKey = addDaysToDayKey(BASE_TODAY, dayOffset);
+      const spawned = spawnDailyQuestsForDay(
+        { ...state, currentDayKey: dayKey },
+        dayKey,
+        `${dayKey}T08:00:00.000Z`
+      );
+      expect(spawned.quests).toHaveLength(3);
+
+      for (const q of spawned.quests) {
+        expect(q.servesGoal).toBe("Chapter 1: Ship Full-Stack Capstone");
+        expect(q.description).not.toContain("{project}");
+        expect(q.description).not.toContain("{skill}");
+        expect(q.description).not.toContain("{setting}");
+
+        const skill = state.skills.find((s) => s.id === q.skillId)!;
+        const domain = skill.primaryAttribute;
+        seenTemplatesByDomain[domain].push(q.templateId!);
+        seenMechanicsByDomain[domain].push(q.mechanic!);
+      }
+
+      state = {
+        ...state,
+        currentDayKey: dayKey,
+        recentQuestIds: spawned.recentQuestIds,
+        quests: [...spawned.quests, ...state.quests],
+      };
+    }
+
+    // Zero repeated templates in 7 days for every domain
+    for (const domain of ["craft", "charisma", "vitality"] as const) {
+      const uniqueTemplates = new Set(seenTemplatesByDomain[domain]);
+      expect(uniqueTemplates.size).toBe(7);
+
+      // No consecutive days with the exact same mechanic
+      const mechs = seenMechanicsByDomain[domain];
+      for (let i = 1; i < mechs.length; i += 1) {
+        expect(mechs[i]).not.toBe(mechs[i - 1]);
+      }
+    }
+  });
+
+  it("enforces the 1x per quest per day reroll limit and swaps to a fresh template", () => {
+    const state = makeBaseState();
+    const initialQuest = state.quests.find((q) => q.id === "q_day_1")!;
+
+    const firstReroll = rerollDailyQuest(state, "q_day_1", BASE_TODAY, BASE_NOW_ISO);
+    expect(firstReroll.error).toBeUndefined();
+
+    const swapped = firstReroll.state.quests.find((q) => q.id === "q_day_1")!;
+    expect(swapped.rerolled).toBe(true);
+    expect(swapped.templateId).not.toBe(initialQuest.templateId);
+    expect(swapped.mechanic).not.toBe(initialQuest.mechanic);
+    expect(firstReroll.state.rerollsUsedByDay?.[BASE_TODAY]).toContain("q_day_1");
+
+    // Second reroll on the same quest on the same day must be rejected
+    const secondReroll = rerollDailyQuest(firstReroll.state, "q_day_1", BASE_TODAY, BASE_NOW_ISO);
+    expect(secondReroll.error).toContain("already been rerolled");
+
+    // Rerolling on a closed day must be rejected
+    const closedReroll = rerollDailyQuest(
+      { ...state, closedDayKey: BASE_TODAY },
+      "q_day_1",
+      BASE_TODAY,
+      BASE_NOW_ISO
+    );
+    expect(closedReroll.error).toContain("closed");
+  });
+
+  it("evaluates time budgets, scales Light/Standard/Deep modes safely, and surfaces weekly recalibration", () => {
+    // 2026-12-01 is Tuesday (weekday); 2026-12-05 is Saturday (weekend)
+    const cal = {
+      ...DEFAULT_REALITY_CALIBRATION,
+      dailyBudgetMinutes: 60,
+      weekdayCapacityMinutes: 60,
+      weekendCapacityMinutes: 120,
+    };
+    expect(getTodayBudgetMinutes(cal, "2026-12-01")).toBe(60);
+    expect(getTodayBudgetMinutes(cal, "2026-12-05")).toBe(120);
+
+    const state = makeBaseState({
+      disciplinedStreak: 4,
+      realityCalibration: cal,
+      quests: [
+        {
+          ...makeBaseState().quests[0],
+          id: "q_d_1",
+          title: "60m Uninterrupted Build Block",
+          estimatedMinutes: 60,
+        },
+        {
+          ...makeBaseState().quests[0],
+          id: "q_d_2",
+          title: "35m Strength or Resistance Circuit",
+          estimatedMinutes: 35,
+        },
+      ],
+    });
+
+    const overEval = evaluateTimeBudget(state, BASE_TODAY);
+    expect(overEval.totalMinutes).toBe(95);
+    expect(overEval.budgetMinutes).toBe(60);
+    expect(overEval.overBudget).toBe(true);
+    expect(overEval.overByMinutes).toBe(35);
+
+    // Apply Light mode (0.7x) -> shrinks durations & titles without breaking streak
+    const lightState = applyCapacityMode(state, "light");
+    expect(lightState.disciplinedStreak).toBe(4);
+    expect(lightState.realityCalibration?.capacityMode).toBe("light");
+    const lightQ1 = lightState.quests.find((q) => q.id === "q_d_1")!;
+    expect(lightQ1.estimatedMinutes).toBe(40);
+    expect(lightQ1.title).toBe("40m Uninterrupted Build Block");
+
+    // Apply Deep mode (1.25x) -> scales up from recovered base
+    const deepState = applyCapacityMode(lightState, "deep");
+    const deepQ1 = deepState.quests.find((q) => q.id === "q_d_1")!;
+    expect(deepQ1.estimatedMinutes).toBe(75);
+    expect(deepQ1.title).toBe("75m Uninterrupted Build Block");
+
+    // Update calibration patch merges cleanly
+    const updatedCal = updateRealityCalibration(state, {
+      dailyBudgetMinutes: 90,
+      constraints: "Busy exam week",
+      target90DayOutcome: "Ship v1 with 20 beta users",
+    });
+    expect(updatedCal.realityCalibration?.dailyBudgetMinutes).toBe(90);
+    expect(updatedCal.realityCalibration?.constraints).toBe("Busy exam week");
+
+    // Weekly recalibration flags domains missed 3+ times
+    const missedQuests: Quest[] = [-3, -2, -1].map((offset, idx) => ({
+      ...makeBaseState().quests[0],
+      id: `q_missed_${idx}`,
+      status: "missed",
+      dueDate: addDaysToDayKey(BASE_TODAY, offset),
+    }));
+    const strugglingState = makeBaseState({
+      quests: [...makeBaseState().quests, ...missedQuests],
+      dailyLogs: [
+        {
+          dayKey: "2026-11-28",
+          status: "missed",
+          winNote: "Tried",
+          obstacleNote: "Exhausted after late work shift",
+          disciplineRating: 2,
+          xpEarned: 0,
+          xpDecayed: 15,
+          completedCount: 0,
+          missedCount: 1,
+          judgedAt: "2026-11-28T23:55:00.000Z",
+        },
+        {
+          dayKey: "2026-11-29",
+          status: "missed",
+          winNote: "Tried",
+          obstacleNote: "Overbooked evening schedule",
+          disciplineRating: 2,
+          xpEarned: 0,
+          xpDecayed: 15,
+          completedCount: 0,
+          missedCount: 1,
+          judgedAt: "2026-11-29T23:55:00.000Z",
+        },
+      ],
+    });
+
+    const suggestions = getWeeklyRecalibrationSuggestions(strugglingState);
+    expect(suggestions.length).toBeGreaterThan(0);
+    expect(suggestions[0].skillId).toBe("skill_code");
+    expect(suggestions[0].missedCount).toBe(3);
+    expect(suggestions[0].recommendedMode).toBe("light");
+  });
+
+  it("computes adaptive domain tiers and scales XP & duration by tier", () => {
+    const highRateQuests: Quest[] = [-5, -4, -3, -2, -1].map((offset, idx) => ({
+      ...makeBaseState().quests[0],
+      id: `q_done_${idx}`,
+      status: "completed",
+      dueDate: addDaysToDayKey(BASE_TODAY, offset),
+    }));
+    const highState = makeBaseState({
+      skills: [makeBaseSkill({ level: 3 })], // baseTier 2
+      quests: [...makeBaseState().quests, ...highRateQuests],
+    });
+    const promoted = computeAdaptiveDomainTier(highState, "skill_code");
+    expect(promoted.trailing7DayRate).toBe(100);
+    expect(promoted.recommendation).toBe("promote");
+    expect(promoted.tier).toBe(3);
+    expect(promoted.tierLabel).toBe("Output");
+
+    const lowRateQuests: Quest[] = [-4, -3, -2, -1].map((offset, idx) => ({
+      ...makeBaseState().quests[0],
+      id: `q_miss_${idx}`,
+      status: idx === 0 ? "completed" : "missed", // 25% rate
+      dueDate: addDaysToDayKey(BASE_TODAY, offset),
+    }));
+    const lowState = makeBaseState({
+      skills: [makeBaseSkill({ level: 5 })], // baseTier 3
+      quests: [...makeBaseState().quests, ...lowRateQuests],
+    });
+    const recalibrated = computeAdaptiveDomainTier(lowState, "skill_code");
+    expect(recalibrated.trailing7DayRate).toBe(25);
+    expect(recalibrated.recommendation).toBe("recalibrate");
+    expect(recalibrated.tier).toBe(2);
+
+    // Verify rotated quest XP scales higher at Tier 3 than Tier 1
+    const tier1Quest = selectRotatedQuestForSkill(
+      makeBaseState(),
+      makeBaseSkill({ level: 1 }),
+      BASE_TODAY,
+      [],
+      { preferredTier: 1 }
+    );
+    const tier3Quest = selectRotatedQuestForSkill(
+      makeBaseState(),
+      makeBaseSkill({ level: 5 }),
+      BASE_TODAY,
+      [],
+      { preferredTier: 3 }
+    );
+    expect(tier3Quest.xpReward).toBeGreaterThanOrEqual(tier1Quest.xpReward);
+  });
+
   it("computes Then vs. Now comparison cleanly from Day 1 snapshot", () => {
-    const base = makeBaseState();
-    const afterXp = completeQuest(base, "q_boss_1", {
-      proofText: "Shipped the entire full-stack application with automated tests and docs.",
-    }).state;
+    const base = makeBaseState({ totalDisciplinedDays: 5 });
+    const afterXp = completeQuest(
+      base,
+      "q_boss_1",
+      VALID_BOSS_PROOF,
+      BASE_NOW_ISO,
+      BASE_TODAY
+    ).state;
     const comparison = computeThenVsNow(afterXp);
-    const attrsNow = computeAttributes(afterXp.skills, afterXp.disciplinedStreak, afterXp.totalDisciplinedDays);
+    const attrsNow = computeAttributes(
+      afterXp.skills,
+      afterXp.disciplinedStreak,
+      afterXp.totalDisciplinedDays
+    );
 
     expect(comparison.bossesDefeated).toBe(1);
     expect(comparison.totalXpEarned).toBe(300);
@@ -349,7 +1055,9 @@ describe("Eudaimonia Pure RPG Engine", () => {
         }),
       ],
     });
-    const judged = runMidnightJudgment(state);
+    const judged = runMidnightJudgment(state, undefined, undefined, BASE_NOW_ISO, {
+      todayKey: BASE_TODAY,
+    });
     const idle = judged.state.skills.find((s) => s.id === "skill_idle")!;
     expect(idle.level).toBe(2);
     expect(idle.currentXp).toBe(50);
@@ -357,10 +1065,12 @@ describe("Eudaimonia Pure RPG Engine", () => {
 
   it("a Rest Shield day freezes the decay clock", () => {
     const state = makeBaseState({
-      innRestScheduledForDayKey: "2026-12-01",
+      innRestScheduledForDayKey: BASE_TODAY,
       skills: [makeBaseSkill({ level: 2, currentXp: 80, lastPracticedDate: "2026-11-28" })],
     });
-    const judged = runMidnightJudgment(state);
+    const judged = runMidnightJudgment(state, undefined, undefined, BASE_NOW_ISO, {
+      todayKey: BASE_TODAY,
+    });
     expect(judged.summary.xpDecayed).toBe(0);
     expect(judged.state.skills[0].lastPracticedDate).toBe("2026-11-29");
     expect(judged.state.innRestScheduledForDayKey).toBeUndefined();
@@ -376,32 +1086,41 @@ describe("Eudaimonia Pure RPG Engine", () => {
   });
 
   it("counts Boss/Weekly XP in the day's earned total", () => {
-    const state = makeBaseState();
-    const withBoss = completeQuest(state, "q_boss_1", {
-      proofText: "Shipped the whole capstone with tests, docs and a recorded demo.",
-    }).state;
-    const judged = runMidnightJudgment(withBoss);
+    const state = makeBaseState({ totalDisciplinedDays: 5 });
+    const withBoss = completeQuest(
+      state,
+      "q_boss_1",
+      VALID_BOSS_PROOF,
+      BASE_NOW_ISO,
+      BASE_TODAY
+    ).state;
+    const judged = runMidnightJudgment(withBoss, undefined, undefined, BASE_NOW_ISO, {
+      todayKey: BASE_TODAY,
+    });
     expect(judged.summary.xpEarnedToday).toBe(300);
   });
 
-  it("renews the weekly challenge once its week has elapsed", () => {
-    const weekly = {
+  it("renews the weekly challenge once its week has elapsed on rollover", () => {
+    const weekly: Quest = {
       id: "q_week_old",
-      type: "weekly" as const,
+      type: "weekly",
       title: "Weekly stretch",
       description: "Do a hard thing",
       skillId: "skill_code",
       xpReward: 110,
-      difficulty: "hard" as const,
-      status: "pending" as const,
-      dueDate: "2026-12-01",
+      difficulty: "hard",
+      status: "pending",
+      dueDate: BASE_TODAY,
       chapterIndex: 1,
       createdAt: "2026-11-25T00:00:00.000Z",
     };
     const base = makeBaseState();
     const state = { ...base, quests: [...base.quests, weekly] };
-    const judged = runMidnightJudgment(state);
-    const weeklies = judged.state.quests.filter((q) => q.type === "weekly");
+    const closed = runMidnightJudgment(state, undefined, undefined, BASE_NOW_ISO, {
+      todayKey: BASE_TODAY,
+    }).state;
+    const rolled = reconcileToToday(closed, "2026-12-02", "2026-12-02T00:01:00.000Z").state;
+    const weeklies = rolled.quests.filter((q) => q.type === "weekly");
     expect(weeklies.find((q) => q.id === "q_week_old")?.status).toBe("missed");
     const fresh = weeklies.find((q) => q.id === "q_week_2026-12-02");
     expect(fresh?.status).toBe("pending");
@@ -410,6 +1129,7 @@ describe("Eudaimonia Pure RPG Engine", () => {
 
   it("unlocking a chapter resets new skills' decay clock and adds a daily for them", () => {
     const state = makeBaseState({
+      totalDisciplinedDays: 5,
       skills: [
         makeBaseSkill(),
         makeBaseSkill({
@@ -420,12 +1140,16 @@ describe("Eudaimonia Pure RPG Engine", () => {
         }),
       ],
     });
-    const after = completeQuest(state, "q_boss_1", {
-      proofText: "Shipped the whole capstone with tests, docs and a recorded demo.",
-    }).state;
+    const after = completeQuest(
+      state,
+      "q_boss_1",
+      VALID_BOSS_PROOF,
+      BASE_NOW_ISO,
+      BASE_TODAY
+    ).state;
     expect(after.activeChapterIndex).toBe(2);
     const focus = after.skills.find((s) => s.id === "skill_focus")!;
-    expect(focus.lastPracticedDate).toBe("2026-12-01");
+    expect(focus.lastPracticedDate).toBe(BASE_TODAY);
     expect(after.dailyTemplates.some((t) => t.skillId === "skill_focus")).toBe(true);
   });
 

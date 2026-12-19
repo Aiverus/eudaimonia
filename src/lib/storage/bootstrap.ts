@@ -1,26 +1,35 @@
 import {
   addDaysToDayKey,
+  buildServesGoalLabel,
   createDay1Snapshot,
-  getLocalTodayDayKey,
+  DEFAULT_REALITY_CALIBRATION,
+  getLocalDateKey,
+  spawnDailyQuestsForDay,
   type CharacterState,
   type ComfortBoundaries,
+  type MilestoneTier,
   type Quest,
+  type RealityCalibration,
   type Skill,
 } from "@/lib/engine";
 import type { ForgedBuild } from "@/lib/ai/schemas";
 import { generateFallbackBuild } from "@/lib/ai/fallback";
 
-export function buildCharacterFromForge(params: {
-  displayName: string;
-  vision5Yr: string;
-  currentBaseline: string;
-  day1Oath: string;
-  comfortBoundaries: ComfortBoundaries;
-  forged: ForgedBuild;
-  mode?: "guest" | "cloud";
-}): CharacterState {
+export function buildCharacterFromForge(
+  params: {
+    displayName: string;
+    vision5Yr: string;
+    currentBaseline: string;
+    day1Oath: string;
+    comfortBoundaries: ComfortBoundaries;
+    forged: ForgedBuild;
+    mode?: "guest" | "cloud";
+    calibration?: Partial<RealityCalibration>;
+  },
+  calibrationOverride?: Partial<RealityCalibration>
+): CharacterState {
   const nowIso = new Date().toISOString();
-  const todayKey = getLocalTodayDayKey();
+  const todayKey = getLocalDateKey();
 
   const skills: Skill[] = params.forged.skills.map((s) => ({
     id: s.id,
@@ -53,20 +62,34 @@ export function buildCharacterFromForge(params: {
     startedAt: ch.index === 1 ? nowIso : undefined,
   }));
 
-  const dailyQuests: Quest[] = params.forged.dailyTemplates.map((tpl) => ({
-    id: `q_day_${todayKey}_${tpl.id}`,
-    templateId: tpl.id,
-    type: "daily",
-    title: tpl.title,
-    description: tpl.description,
-    skillId: tpl.skillId,
-    xpReward: tpl.xpReward,
-    difficulty: tpl.difficulty,
-    status: "pending",
-    dueDate: todayKey,
-    chapterIndex: tpl.chapterIndex,
-    createdAt: nowIso,
-  }));
+  const calibrationInput = params.calibration ?? calibrationOverride;
+  const dailyBudget =
+    calibrationInput?.dailyBudgetMinutes ?? DEFAULT_REALITY_CALIBRATION.dailyBudgetMinutes;
+
+  const realityCalibration: RealityCalibration = {
+    ...DEFAULT_REALITY_CALIBRATION,
+    ...calibrationInput,
+    dailyBudgetMinutes: dailyBudget,
+    weekdayCapacityMinutes: calibrationInput?.weekdayCapacityMinutes ?? dailyBudget,
+    weekendCapacityMinutes:
+      calibrationInput?.weekendCapacityMinutes ?? Math.min(240, Math.round(dailyBudget * 1.25)),
+    domainBaselines: {
+      ...DEFAULT_REALITY_CALIBRATION.domainBaselines,
+      ...(calibrationInput?.domainBaselines ?? {}),
+    },
+    constraints:
+      calibrationInput?.constraints !== undefined
+        ? calibrationInput.constraints.trim()
+        : params.comfortBoundaries.exclusions.trim(),
+    target90DayOutcome:
+      calibrationInput?.target90DayOutcome?.trim() ||
+      chapters[0]?.bossTitle ||
+      DEFAULT_REALITY_CALIBRATION.target90DayOutcome,
+  };
+
+  const chapter1Goal = chapters[0]
+    ? `Chapter ${chapters[0].index}: ${chapters[0].bossTitle}`
+    : "Chapter 1: Foundation Milestone";
 
   const weeklyQuest: Quest = {
     id: `q_week_${todayKey}`,
@@ -79,6 +102,11 @@ export function buildCharacterFromForge(params: {
     status: "pending",
     dueDate: addDaysToDayKey(todayKey, 6),
     chapterIndex: 1,
+    tier: 2,
+    estimatedMinutes: 60,
+    servesGoal: chapter1Goal,
+    promptHint:
+      "Log your measurable outcome (count, duration, or shipped deliverable) and brief summary.",
     createdAt: nowIso,
   };
 
@@ -93,6 +121,12 @@ export function buildCharacterFromForge(params: {
     status: "pending",
     dueDate: addDaysToDayKey(todayKey, ch.index * 90),
     chapterIndex: ch.index,
+    tier: Math.min(4, Math.max(1, ch.index)) as MilestoneTier,
+    estimatedMinutes: 90,
+    servesGoal: `Chapter ${ch.index}: ${ch.bossTitle}`,
+    promptHint:
+      "Provide a live URL or tangible artifact (30+ chars), measurable impact metric, and reflection (25+ chars).",
+    proofCriteriaTotal: 4,
     createdAt: nowIso,
   }));
 
@@ -105,7 +139,7 @@ export function buildCharacterFromForge(params: {
     nowIso,
   });
 
-  return {
+  const draftState: CharacterState = {
     id: `char_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     displayName: params.displayName.trim(),
     mode: params.mode ?? "guest",
@@ -118,6 +152,9 @@ export function buildCharacterFromForge(params: {
     archetypeTitle: params.forged.archetypeTitle,
     archetypeBio: params.forged.archetypeBio,
     comfortBoundaries: params.comfortBoundaries,
+    realityCalibration,
+    recentQuestIds: {},
+    rerollsUsedByDay: {},
     innRestTokens: 1, // Start with 1 emergency token earned at onboarding
     disciplinedStreak: 0,
     bestStreak: 0,
@@ -128,7 +165,7 @@ export function buildCharacterFromForge(params: {
     chapters,
     skills,
     dailyTemplates: params.forged.dailyTemplates,
-    quests: [...dailyQuests, weeklyQuest, ...bossQuests],
+    quests: [weeklyQuest, ...bossQuests],
     dailyLogs: [],
     events: [
       {
@@ -142,17 +179,28 @@ export function buildCharacterFromForge(params: {
     ],
     day1Snapshot,
   };
+
+  // Seed initial Day 1 rotated daily quests with servesGoal, mechanic, tier, estimatedMinutes, promptHint
+  const spawned = spawnDailyQuestsForDay(draftState, todayKey, nowIso);
+
+  return {
+    ...draftState,
+    recentQuestIds: spawned.recentQuestIds,
+    quests: [...spawned.quests, ...draftState.quests],
+  };
 }
 
 /**
  * Generates a realistic 14-day veteran sample profile so testers can immediately inspect
- * a populated Growth Log, Then-vs-Now Radar, Heatmap, and active Tavern loop.
+ * a populated Growth Log, Then-vs-Now Radar, Heatmap, Reality Calibration, and active Tavern loop.
  */
 export function buildSampleVeteranCharacter(): CharacterState {
   const vision =
     "In 5 years I want to be a sharp systems software engineer shipping my own tools, strong enough to run a half-marathon, and fearless sharing my work publicly.";
-  const baseline = "21-year-old CS junior struggling with late-night scrolling and inconsistent workouts.";
-  const oath = "No zero days. Ship code before checking feeds and never hide from the midnight ledger.";
+  const baseline =
+    "21-year-old CS junior struggling with late-night scrolling and inconsistent workouts.";
+  const oath =
+    "No zero days. Ship code before checking feeds and never hide from the midnight ledger.";
   const forged = generateFallbackBuild(vision, baseline);
   const base = buildCharacterFromForge({
     displayName: "Aurelius",
@@ -166,14 +214,29 @@ export function buildSampleVeteranCharacter(): CharacterState {
       intensity: "demanding",
       exclusions: "No late-night outdoor runs past 10pm",
     },
+    calibration: {
+      dailyBudgetMinutes: 105,
+      weekdayCapacityMinutes: 105,
+      weekendCapacityMinutes: 150,
+      capacityMode: "standard",
+      domainBaselines: {
+        craft: "intermediate",
+        charisma: "beginner",
+        vitality: "intermediate",
+        intellect: "intermediate",
+        willpower: "intermediate",
+      },
+      constraints: "CS lectures 9am-2pm; gym before 7pm; no outdoor runs past 10pm",
+      target90DayOutcome: "Ship v1 CLI tool with 25 active testers & run 10km under 55m",
+    },
     forged,
     mode: "guest",
   });
 
-  const today = getLocalTodayDayKey();
+  const today = getLocalDateKey();
   const startDay = addDaysToDayKey(today, -14);
 
-  // Override Day 1 snapshot & birth event dates to 14 days ago
+  // Override Day 1 snapshot & birth event dates to 14 days ago (zero future dates)
   base.day1Snapshot.dayKey = startDay;
   base.events = base.events.map((evt) =>
     evt.id.startsWith("evt_birth_")
@@ -181,19 +244,43 @@ export function buildSampleVeteranCharacter(): CharacterState {
       : evt
   );
 
-  // Give realistic progress across skills (including one slightly rusty skill so decay warning shows!)
+  // Give realistic progress across skills (including one slightly rusty skill so decay warning shows)
   base.skills = base.skills.map((s, idx) => {
     if (idx === 0) {
-      return { ...s, level: 4, currentXp: 165, totalXpEarned: 920, lastPracticedDate: addDaysToDayKey(today, -1) };
+      return {
+        ...s,
+        level: 4,
+        currentXp: 165,
+        totalXpEarned: 920,
+        lastPracticedDate: addDaysToDayKey(today, -1),
+      };
     }
     if (idx === 1) {
-      return { ...s, level: 3, currentXp: 120, totalXpEarned: 580, lastPracticedDate: addDaysToDayKey(today, -1) };
+      return {
+        ...s,
+        level: 3,
+        currentXp: 120,
+        totalXpEarned: 580,
+        lastPracticedDate: addDaysToDayKey(today, -1),
+      };
     }
     if (idx === 2) {
-      return { ...s, level: 3, currentXp: 85, totalXpEarned: 510, lastPracticedDate: addDaysToDayKey(today, -3) }; // Rusty!
+      return {
+        ...s,
+        level: 3,
+        currentXp: 85,
+        totalXpEarned: 510,
+        lastPracticedDate: addDaysToDayKey(today, -3), // Rusty!
+      };
     }
     if (idx === 3) {
-      return { ...s, level: 2, currentXp: 90, totalXpEarned: 260, lastPracticedDate: addDaysToDayKey(today, -2) };
+      return {
+        ...s,
+        level: 2,
+        currentXp: 90,
+        totalXpEarned: 260,
+        lastPracticedDate: addDaysToDayKey(today, -2),
+      };
     }
     return { ...s, level: 1, currentXp: 35, totalXpEarned: 35, lastPracticedDate: today };
   });
@@ -213,20 +300,132 @@ export function buildSampleVeteranCharacter(): CharacterState {
     obstacle: string;
     rating: number;
   }> = [
-    { offset: -14, status: "disciplined", xpEarned: 135, xpDecayed: 0, win: "Swore Day 1 oath and finished first 60m phone-free coding block.", obstacle: "Urge to check phone at minute 20.", rating: 4 },
-    { offset: -13, status: "disciplined", xpEarned: 135, xpDecayed: 0, win: "Completed algorithms drill + 5km jog.", obstacle: "Tired after morning lectures.", rating: 5 },
-    { offset: -12, status: "disciplined", xpEarned: 180, xpDecayed: 0, win: "Built auth flow + hit leg day.", obstacle: "Late dinner delayed campfire.", rating: 5 },
-    { offset: -11, status: "disciplined", xpEarned: 135, xpDecayed: 0, win: "Finished weekly build log and sent to friend.", obstacle: "Perfectionism before hitting publish.", rating: 4 },
-    { offset: -10, status: "disciplined", xpEarned: 145, xpDecayed: 0, win: "Refactored storage layer cleanly.", obstacle: "Distracted roommate.", rating: 4 },
-    { offset: -9, status: "disciplined", xpEarned: 135, xpDecayed: 0, win: "6-day streak locked in!", obstacle: "Rainy run felt tough.", rating: 5 },
-    { offset: -8, status: "partial", xpEarned: 55, xpDecayed: 25, win: "Got coding session done before midnight.", obstacle: "Skipped workout and reading after gaming too late.", rating: 2 },
-    { offset: -7, status: "disciplined", xpEarned: 175, xpDecayed: 0, win: "Cleared 60m Iron Focus Punishment Trial and unlocked Boss path!", obstacle: "Felt resistance at first, then momentum hit.", rating: 5 },
-    { offset: -6, status: "inn_rest", xpEarned: 0, xpDecayed: 0, win: "Used Inn Rest Token ahead of midterm exam.", obstacle: "Heavy midterm exam day.", rating: 4 },
-    { offset: -5, status: "disciplined", xpEarned: 135, xpDecayed: 0, win: "Bounced right back after exams.", obstacle: "Low sleep.", rating: 4 },
-    { offset: -4, status: "disciplined", xpEarned: 150, xpDecayed: 0, win: "Systems Craft reached Level 4!", obstacle: "Debugging took longer than planned.", rating: 5 },
-    { offset: -3, status: "disciplined", xpEarned: 135, xpDecayed: 0, win: "Finished 3 tough tree problems without hints.", obstacle: "Skipped gym stretch.", rating: 4 },
-    { offset: -2, status: "disciplined", xpEarned: 135, xpDecayed: 0, win: "Kept phone in hallway all evening.", obstacle: "Tempted to browse YouTube.", rating: 5 },
-    { offset: -1, status: "disciplined", xpEarned: 165, xpDecayed: 0, win: "Shipped clean UI prototype and drafted capstone docs.", obstacle: "Almost forgot evening campfire.", rating: 5 },
+    {
+      offset: -14,
+      status: "disciplined",
+      xpEarned: 135,
+      xpDecayed: 0,
+      win: "Swore Day 1 oath and finished first 60m phone-free coding block.",
+      obstacle: "Urge to check phone at minute 20.",
+      rating: 4,
+    },
+    {
+      offset: -13,
+      status: "disciplined",
+      xpEarned: 135,
+      xpDecayed: 0,
+      win: "Completed algorithms drill + 5km jog.",
+      obstacle: "Tired after morning lectures.",
+      rating: 5,
+    },
+    {
+      offset: -12,
+      status: "disciplined",
+      xpEarned: 180,
+      xpDecayed: 0,
+      win: "Built auth flow + hit leg day.",
+      obstacle: "Late dinner delayed campfire.",
+      rating: 5,
+    },
+    {
+      offset: -11,
+      status: "disciplined",
+      xpEarned: 135,
+      xpDecayed: 0,
+      win: "Finished weekly build log and sent to friend.",
+      obstacle: "Perfectionism before hitting publish.",
+      rating: 4,
+    },
+    {
+      offset: -10,
+      status: "disciplined",
+      xpEarned: 145,
+      xpDecayed: 0,
+      win: "Refactored storage layer cleanly.",
+      obstacle: "Distracted roommate.",
+      rating: 4,
+    },
+    {
+      offset: -9,
+      status: "disciplined",
+      xpEarned: 135,
+      xpDecayed: 0,
+      win: "6-day streak locked in!",
+      obstacle: "Rainy run felt tough.",
+      rating: 5,
+    },
+    {
+      offset: -8,
+      status: "partial",
+      xpEarned: 55,
+      xpDecayed: 25,
+      win: "Got coding session done before midnight.",
+      obstacle: "Skipped workout and reading after gaming too late.",
+      rating: 2,
+    },
+    {
+      offset: -7,
+      status: "disciplined",
+      xpEarned: 175,
+      xpDecayed: 0,
+      win: "Cleared 60m Iron Focus Punishment Trial and unlocked Boss path!",
+      obstacle: "Felt resistance at first, then momentum hit.",
+      rating: 5,
+    },
+    {
+      offset: -6,
+      status: "inn_rest",
+      xpEarned: 0,
+      xpDecayed: 0,
+      win: "Used Inn Rest Token ahead of midterm exam.",
+      obstacle: "Heavy midterm exam day.",
+      rating: 4,
+    },
+    {
+      offset: -5,
+      status: "disciplined",
+      xpEarned: 135,
+      xpDecayed: 0,
+      win: "Bounced right back after exams.",
+      obstacle: "Low sleep.",
+      rating: 4,
+    },
+    {
+      offset: -4,
+      status: "disciplined",
+      xpEarned: 150,
+      xpDecayed: 0,
+      win: "Systems Craft reached Level 4!",
+      obstacle: "Debugging took longer than planned.",
+      rating: 5,
+    },
+    {
+      offset: -3,
+      status: "disciplined",
+      xpEarned: 135,
+      xpDecayed: 0,
+      win: "Finished 3 tough tree problems without hints.",
+      obstacle: "Skipped gym stretch.",
+      rating: 4,
+    },
+    {
+      offset: -2,
+      status: "disciplined",
+      xpEarned: 135,
+      xpDecayed: 0,
+      win: "Kept phone in hallway all evening.",
+      obstacle: "Tempted to browse YouTube.",
+      rating: 5,
+    },
+    {
+      offset: -1,
+      status: "disciplined",
+      xpEarned: 165,
+      xpDecayed: 0,
+      win: "Shipped clean UI prototype and drafted capstone docs.",
+      obstacle: "Almost forgot evening campfire.",
+      rating: 5,
+    },
   ];
 
   base.dailyLogs = sampleStatuses.map((item) => {
@@ -288,5 +487,52 @@ export function buildSampleVeteranCharacter(): CharacterState {
     },
   ];
 
-  return base;
+  // Seed 5 days of rotated historical daily quests + recentQuestIds so adaptive pacing,
+  // weekly prerequisites, and anti-repetition rotation work immediately on Today's quests.
+  const nonDailyQuests = base.quests.filter((q) => q.type !== "daily");
+  const servesGoal = buildServesGoalLabel(base);
+  const rustySkillId = base.skills[2]?.id;
+
+  let working: CharacterState = {
+    ...base,
+    recentQuestIds: {},
+    quests: nonDailyQuests,
+  };
+
+  const historicalQuests: Quest[] = [];
+  for (let offset = -5; offset <= -1; offset += 1) {
+    const dk = addDaysToDayKey(today, offset);
+    const ts = `${dk}T19:30:00.000Z`;
+    const spawnedDay = spawnDailyQuestsForDay(working, dk, ts);
+    const finalizedDay = spawnedDay.quests.map((q) => {
+      // Keep the rusty skill unpracticed on the last 2 days to match its lastPracticedDate
+      const isMissedRusty = offset >= -2 && q.skillId === rustySkillId;
+      return {
+        ...q,
+        servesGoal: q.servesGoal ?? servesGoal,
+        status: isMissedRusty ? ("missed" as const) : ("completed" as const),
+        proofText: isMissedRusty
+          ? undefined
+          : `Completed ${q.title} (${q.estimatedMinutes ?? 25}m focused block) and logged concrete notes.`,
+        completedAt: isMissedRusty ? undefined : ts,
+      };
+    });
+    historicalQuests.push(...finalizedDay);
+    working = {
+      ...working,
+      recentQuestIds: spawnedDay.recentQuestIds,
+      quests: [...finalizedDay, ...working.quests],
+    };
+  }
+
+  // Spawn fresh, varied, non-repeating rotated daily quests for today (open, pending)
+  const spawnedToday = spawnDailyQuestsForDay(working, today, new Date().toISOString());
+
+  return {
+    ...working,
+    currentDayKey: today,
+    closedDayKey: undefined,
+    recentQuestIds: spawnedToday.recentQuestIds,
+    quests: [...spawnedToday.quests, ...historicalQuests, ...nonDailyQuests],
+  };
 }

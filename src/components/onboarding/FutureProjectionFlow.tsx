@@ -18,10 +18,15 @@ import {
   PenLine,
   Rocket,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
-import type { ComfortBoundaries } from "@/lib/engine";
+import type {
+  BaselineLevel,
+  ComfortBoundaries,
+  RealityCalibration,
+} from "@/lib/engine";
 import type { ForgedBuild } from "@/lib/ai/schemas";
 import { buildCharacterFromForge } from "@/lib/storage/bootstrap";
 import { useGame } from "@/components/providers/GameProvider";
@@ -143,6 +148,13 @@ const FRICTION_OPTIONS = [
   "Exam crunch & cramming",
 ];
 
+const DAILY_BUDGET_OPTIONS = [30, 60, 90, 120] as const;
+const STARTING_LEVEL_OPTIONS: Array<{ value: BaselineLevel; label: string }> = [
+  { value: "beginner", label: "Beginner" },
+  { value: "intermediate", label: "Intermediate" },
+  { value: "advanced", label: "Advanced" },
+];
+
 type FlowStep = 1 | 2 | 3 | "generating" | 4;
 
 function formatGoalList(goals: string[]): string {
@@ -181,6 +193,10 @@ export function FutureProjectionFlow({
 
   const [driftHoursPerDay, setDriftHoursPerDay] = useState(2.5);
   const [mainFriction, setMainFriction] = useState(FRICTION_OPTIONS[0]);
+  const [dailyFocusBudget, setDailyFocusBudget] = useState<number>(90);
+  const [startingLevel, setStartingLevel] = useState<BaselineLevel>("intermediate");
+  const [calibrationConstraint, setCalibrationConstraint] = useState("");
+  const [target90DayOutcome, setTarget90DayOutcome] = useState("");
   const [showBoundaries, setShowBoundaries] = useState(false);
   const [boundaries, setBoundaries] = useState<ComfortBoundaries>({
     physical: true,
@@ -301,15 +317,34 @@ export function FutureProjectionFlow({
     if (!forged) return;
     const baseline = `Losing ~${driftHoursPerDay} hrs/day to ${mainFriction.toLowerCase()}.`;
     const oath = `Reclaim ${reclaimedDailyHours} focused hours a day toward my 5-year vision.`;
-    const character = buildCharacterFromForge({
-      displayName: displayName.trim(),
-      vision5Yr: effectiveVision.trim(),
-      currentBaseline: baseline,
-      day1Oath: oath,
-      comfortBoundaries: boundaries,
-      forged,
-      mode: "guest",
-    });
+    const calibration: Partial<RealityCalibration> = {
+      dailyBudgetMinutes: dailyFocusBudget,
+      weekdayCapacityMinutes: dailyFocusBudget,
+      weekendCapacityMinutes: Math.min(240, Math.round(dailyFocusBudget * 1.25)),
+      capacityMode: "standard",
+      domainBaselines: {
+        craft: startingLevel,
+        charisma: startingLevel,
+        vitality: startingLevel,
+        intellect: startingLevel,
+        willpower: startingLevel,
+      },
+      constraints: calibrationConstraint.trim() || boundaries.exclusions.trim(),
+      target90DayOutcome: target90DayOutcome.trim(),
+    };
+    const character = buildCharacterFromForge(
+      {
+        displayName: displayName.trim(),
+        vision5Yr: effectiveVision.trim(),
+        currentBaseline: baseline,
+        day1Oath: oath,
+        comfortBoundaries: boundaries,
+        forged,
+        mode: "guest",
+        calibration,
+      },
+      calibration
+    );
     saveCharacter(character);
     router.push("/tavern");
   }
@@ -669,6 +704,99 @@ export function FutureProjectionFlow({
                       {opt}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Compact Reality Calibration */}
+              <div className="space-y-4 rounded-xl border border-white/8 bg-[#120f0d] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-parchment">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-amber-lantern" />
+                    Reality Calibration
+                  </span>
+                  <span className="text-[11px] text-ash">Fits Day 1 to your real schedule</span>
+                </div>
+
+                {/* Daily Focus Budget Pills */}
+                <div>
+                  <span className="mb-1.5 block text-[11px] font-medium text-ash">
+                    Realistic daily focus budget
+                  </span>
+                  <div className="grid grid-cols-4 gap-2">
+                    {DAILY_BUDGET_OPTIONS.map((mins) => {
+                      const active = dailyFocusBudget === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => setDailyFocusBudget(mins)}
+                          className={`font-mono-num rounded-lg border py-2 text-xs font-semibold transition-colors ${
+                            active
+                              ? "border-amber-lantern/60 bg-amber-lantern/15 text-amber-lantern"
+                              : "border-white/10 bg-[#171310] text-ash hover:border-white/25 hover:text-parchment"
+                          }`}
+                        >
+                          {mins}m
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Starting Level Pills */}
+                <div>
+                  <span className="mb-1.5 block text-[11px] font-medium text-ash">
+                    Starting level across core skills
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {STARTING_LEVEL_OPTIONS.map((opt) => {
+                      const active = startingLevel === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setStartingLevel(opt.value)}
+                          className={`rounded-lg border py-2 text-xs font-medium transition-colors ${
+                            active
+                              ? "border-amber-lantern/60 bg-amber-lantern/15 text-parchment"
+                              : "border-white/10 bg-[#171310] text-ash hover:border-white/25 hover:text-parchment"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Optional Constraint / Peak Window & 90-Day Target */}
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-ash">
+                      Constraint or peak window (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={calibrationConstraint}
+                      onChange={(e) => setCalibrationConstraint(e.target.value)}
+                      placeholder="e.g., 9–5 job, peak focus 7–9am"
+                      className="w-full rounded-lg border border-white/10 bg-[#171310] px-3 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/60 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-ash">
+                      90-day measurable target (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={target90DayOutcome}
+                      onChange={(e) => setTarget90DayOutcome(e.target.value)}
+                      placeholder="e.g., Ship v1 MVP or run 10km"
+                      className="w-full rounded-lg border border-white/10 bg-[#171310] px-3 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/60 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 

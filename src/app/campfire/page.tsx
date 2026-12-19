@@ -1,21 +1,43 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Clock,
   Flame,
+  Lock,
   Moon,
   ShieldAlert,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
-import { getSkillStatus, type JudgmentSummary } from "@/lib/engine";
+import { getLocalDateKey, getSkillStatus, type JudgmentSummary } from "@/lib/engine";
 import { useGame } from "@/components/providers/GameProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { TavernCard } from "@/components/ui/TavernCard";
+
+const MidnightCountdown = React.memo(function MidnightCountdown() {
+  const [label, setLabel] = useState("--:--:--");
+  useEffect(() => {
+    function tick() {
+      const now = new Date();
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      const diffSec = Math.max(0, Math.floor((midnight.getTime() - now.getTime()) / 1000));
+      const h = String(Math.floor(diffSec / 3600)).padStart(2, "0");
+      const m = String(Math.floor((diffSec % 3600) / 60)).padStart(2, "0");
+      const s = String(diffSec % 60).padStart(2, "0");
+      setLabel(`${h}:${m}:${s}`);
+    }
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <span className="font-mono-num tabular-nums text-sm font-semibold text-parchment">{label}</span>;
+});
 
 export default function CampfirePage() {
   return (
@@ -32,31 +54,37 @@ function CampfireContent() {
   const [obstacleNote, setObstacleNote] = useState("");
   const [disciplineRating, setDisciplineRating] = useState(4);
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [verdictNote, setVerdictNote] = useState<string | null>(null);
   const [summary, setSummary] = useState<JudgmentSummary | null>(null);
 
   if (!state) return null;
 
-  const isInnRestToday = state.innRestScheduledForDayKey === state.currentDayKey;
+  const todayKey = getLocalDateKey();
+  const isDayClosed = state.closedDayKey === todayKey;
+  const todaysLog = state.dailyLogs.find((l) => l.dayKey === todayKey);
+
+  const isInnRestToday = state.innRestScheduledForDayKey === todayKey;
   const todaysDailies = state.quests.filter(
-    (q) => q.type === "daily" && q.dueDate === state.currentDayKey
+    (q) => q.type === "daily" && q.dueDate === todayKey
   );
   const completedMandatory = todaysDailies.filter((q) => q.status === "completed");
   const missedMandatory = todaysDailies.filter((q) => q.status !== "completed");
   const xpEarnedToday = state.quests
-    .filter((q) => q.status === "completed" && q.dueDate === state.currentDayKey)
+    .filter((q) => q.status === "completed" && q.dueDate === todayKey)
     .reduce((sum, q) => sum + q.xpReward, 0);
 
   const atRiskSkills = state.skills.filter(
     (s) =>
       s.chapterIndex <= state.activeChapterIndex &&
-      (getSkillStatus(s, state.currentDayKey) === "rusty" ||
-        getSkillStatus(s, state.currentDayKey) === "decaying")
+      (getSkillStatus(s, todayKey) === "rusty" ||
+        getSkillStatus(s, todayKey) === "decaying")
   );
 
   async function handleSettleMidnight(e: React.FormEvent) {
     e.preventDefault();
-    if (!state) return;
+    if (!state || isDayClosed) return;
+    setError(null);
     setSubmitting(true);
 
     const projectedStatus = isInnRestToday
@@ -137,12 +165,28 @@ function CampfireContent() {
       aiPunishment
     );
 
+    if (result.error) {
+      setError(result.error);
+      setSubmitting(false);
+      return;
+    }
+
     setVerdictNote(aiVerdict ?? null);
-    setSummary(result);
+    setSummary(result.summary ?? null);
     setWinNote("");
     setObstacleNote("");
     setSubmitting(false);
   }
+
+  const sealedStatus = summary?.dayStatus ?? todaysLog?.status;
+  const sealedCompleted = summary?.completedCount ?? todaysLog?.completedCount ?? completedMandatory.length;
+  const sealedMissed = summary?.missedCount ?? todaysLog?.missedCount ?? missedMandatory.length;
+  const sealedXp = summary?.xpEarnedToday ?? todaysLog?.xpEarned ?? xpEarnedToday;
+  const sealedDecayed = summary?.xpDecayed ?? todaysLog?.xpDecayed ?? 0;
+  const sealedStreak = summary?.newStreak ?? state.disciplinedStreak;
+  const sealedVerdict = verdictNote ?? todaysLog?.verdictNote ?? null;
+  const sealedPunishmentTriggered =
+    summary?.punishmentTriggered ?? (sealedStatus === "partial" || sealedStatus === "missed");
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -150,7 +194,7 @@ function CampfireContent() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-mono-num text-[11px] uppercase tracking-[0.2em] text-amber-lantern">
-            5-Minute Evening Ritual • Day {state.currentDayKey}
+            5-Minute Evening Ritual • Day {todayKey}
           </p>
           <h1 className="font-display mt-1 text-2xl text-parchment sm:text-3xl">
             The Evening Campfire
@@ -164,28 +208,47 @@ function CampfireContent() {
         </span>
       </div>
 
-      {/* Verdict Summary View (after settling midnight) */}
-      {summary ? (
+      {/* Verdict Summary / Real-Time Day Closed View */}
+      {summary || isDayClosed ? (
         <TavernCard
-          variant={summary.punishmentTriggered ? "crimson" : "ember"}
+          variant={sealedPunishmentTriggered ? "crimson" : "ember"}
           rivets
           scrollTrim
           className="p-6 sm:p-8"
         >
-          <p className="font-mono-num text-[11px] uppercase tracking-widest text-amber-lantern">
-            Midnight Judgment Sealed • {summary.judgedDayKey} → {summary.nextDayKey}
-          </p>
-          <h2 className="font-display mt-1 text-2xl text-parchment">
-            {summary.innRestProtected
-              ? "Inn Sanctuary Honored"
-              : summary.dayStatus === "disciplined"
-              ? "Oath Honored — Disciplined Day!"
-              : "Oath Broken — Punishment Lock Issued"}
-          </h2>
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+            <div>
+              <p className="font-mono-num inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-amber-lantern">
+                <Lock className="h-3.5 w-3.5" />
+                Day Closed • {summary?.judgedDayKey ?? todayKey}
+              </p>
+              <h2 className="font-display mt-1 text-2xl text-parchment">
+                {summary?.innRestProtected || sealedStatus === "inn_rest"
+                  ? "Inn Sanctuary Honored"
+                  : sealedStatus === "disciplined"
+                  ? "Oath Honored — Disciplined Day!"
+                  : "Oath Broken — Punishment Lock Issued"}
+              </h2>
+              <p className="mt-1 text-xs text-ash">
+                Today&apos;s check-in is sealed. Tomorrow&apos;s quests unlock automatically at
+                local midnight.
+              </p>
+            </div>
 
-          {verdictNote && (
+            <div className="shrink-0 rounded-xl border border-white/10 bg-[#15110d] px-4 py-2.5 text-right">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-ash">
+                Next Day Unlocks In
+              </div>
+              <div className="mt-0.5 flex items-center justify-end gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-amber-lantern" />
+                <MidnightCountdown />
+              </div>
+            </div>
+          </div>
+
+          {sealedVerdict && (
             <blockquote className="mt-4 rounded-xl border border-gold/25 bg-[#15110d]/90 p-4 text-sm italic leading-relaxed text-parchment/95">
-              &ldquo;{verdictNote}&rdquo;
+              &ldquo;{sealedVerdict}&rdquo;
             </blockquote>
           )}
 
@@ -193,30 +256,30 @@ function CampfireContent() {
             <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
               <div className="text-[11px] text-ash">Quests Sealed</div>
               <div className="font-mono-num mt-1 text-lg font-semibold text-parchment">
-                {summary.completedCount}/{summary.completedCount + summary.missedCount}
+                {sealedCompleted}/{sealedCompleted + sealedMissed}
               </div>
             </div>
             <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
               <div className="text-[11px] text-ash">XP Earned</div>
               <div className="font-mono-num mt-1 text-lg font-semibold text-verdant">
-                +{summary.xpEarnedToday}
+                +{sealedXp}
               </div>
             </div>
             <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
               <div className="text-[11px] text-ash">XP Decayed</div>
               <div className="font-mono-num mt-1 text-lg font-semibold text-[#ff937d]">
-                -{summary.xpDecayed}
+                -{sealedDecayed}
               </div>
             </div>
             <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
               <div className="text-[11px] text-ash">Streak</div>
               <div className="font-mono-num mt-1 text-lg font-semibold text-amber-lantern">
-                {summary.newStreak}d
+                {sealedStreak}d
               </div>
             </div>
           </div>
 
-          {summary.deLeveledSkills.length > 0 && (
+          {summary && summary.deLeveledSkills.length > 0 && (
             <div className="mt-4 flex items-center gap-2 rounded-lg border border-crimson/50 bg-crimson/15 p-3 text-xs text-[#ff9b87]">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
@@ -225,7 +288,7 @@ function CampfireContent() {
             </div>
           )}
 
-          {summary.punishmentTriggered && summary.punishmentQuestTitle && (
+          {summary?.punishmentTriggered && summary.punishmentQuestTitle && (
             <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-crimson/55 bg-crimson/20 p-3.5 text-xs text-[#ffd0c4]">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#ff937d]" />
               <div>
@@ -233,14 +296,14 @@ function CampfireContent() {
                   Punishment Lock Activated: {summary.punishmentQuestTitle}
                 </div>
                 <p className="mt-0.5 opacity-90">
-                  Main &amp; Boss Quest XP is locked until you complete this trial with proof in the
-                  Tavern.
+                  Main &amp; Boss Quest XP is locked until you complete this trial with proof on the
+                  Today board.
                 </p>
               </div>
             </div>
           )}
 
-          {summary.innRestEarned && (
+          {summary?.innRestEarned && (
             <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-lantern/45 bg-amber-lantern/15 p-3 text-xs text-amber-lantern">
               <Sparkles className="h-4 w-4 shrink-0" />
               <span>10 disciplined days achieved! You earned +1 Inn Rest Token.</span>
@@ -259,7 +322,7 @@ function CampfireContent() {
               href="/tavern"
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-2.5 text-xs font-semibold text-[#17110b] shadow-md transition hover:brightness-110"
             >
-              Begin Day {summary.nextDayKey} in Tavern
+              Return to Today
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
@@ -330,7 +393,10 @@ function CampfireContent() {
                   rows={2}
                   required
                   value={winNote}
-                  onChange={(e) => setWinNote(e.target.value)}
+                  onChange={(e) => {
+                    setWinNote(e.target.value);
+                    if (error) setError(null);
+                  }}
                   placeholder="e.g., Kept my phone in another room for a full 60m coding block even though I felt tired."
                   className="w-full rounded-lg border border-gold/25 bg-[#14100d] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern focus:outline-none"
                 />
@@ -344,7 +410,10 @@ function CampfireContent() {
                   rows={2}
                   required
                   value={obstacleNote}
-                  onChange={(e) => setObstacleNote(e.target.value)}
+                  onChange={(e) => {
+                    setObstacleNote(e.target.value);
+                    if (error) setError(null);
+                  }}
                   placeholder="e.g., Wasted 40 minutes scrolling after lunch; need a stricter afternoon trigger."
                   className="w-full rounded-lg border border-gold/25 bg-[#14100d] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern focus:outline-none"
                 />
@@ -374,12 +443,19 @@ function CampfireContent() {
               </div>
             </div>
 
+            {error && (
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-crimson/40 bg-crimson/12 p-3 text-xs text-[#ff9b87]">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
             <div className="scroll-divider my-5" />
 
             <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
               <p className="text-[11px] text-ash">
-                Settling locks Day {state.currentDayKey} permanently and advances your Tavern to the
-                next day.
+                Settling seals {todayKey} permanently until local midnight, when tomorrow&apos;s
+                quests unlock automatically.
               </p>
               <button
                 type="submit"
@@ -387,7 +463,7 @@ function CampfireContent() {
                 className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-3 text-xs font-semibold text-[#17110b] shadow-md transition hover:brightness-110 disabled:opacity-60 sm:w-auto"
               >
                 <Flame className="h-4 w-4" />
-                {submitting ? "Weighing Midnight Verdict..." : "Seal Reflection & Settle Midnight"}
+                {submitting ? "Closing Day..." : `Close ${todayKey}`}
               </button>
             </div>
           </TavernCard>

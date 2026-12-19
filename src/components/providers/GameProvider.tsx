@@ -11,15 +11,21 @@ import React, {
 } from "react";
 import {
   addSideQuest,
+  applyCapacityMode,
   completeQuest,
-  getLocalTodayDayKey,
+  getLocalDateKey,
+  reconcileToToday,
+  rerollDailyQuest,
   runMidnightJudgment,
   scheduleInnRest,
-  settleOverdueDays,
   swearMorningOath,
+  updateRealityCalibration,
+  type CapacityMode,
   type CharacterState,
   type JudgmentSummary,
   type LedgerEvent,
+  type QuestProofInput,
+  type RealityCalibration,
 } from "@/lib/engine";
 import { LocalGuestAdapter } from "@/lib/storage/local-guest";
 import {
@@ -29,7 +35,7 @@ import {
 } from "@/lib/storage/supabase";
 import { buildSampleVeteranCharacter } from "@/lib/storage/bootstrap";
 
-interface GameContextValue {
+export interface GameContextValue {
   state: CharacterState | null;
   hydrated: boolean;
   cloudAvailable: boolean;
@@ -40,8 +46,11 @@ interface GameContextValue {
   swearOath: () => void;
   submitQuestProof: (
     questId: string,
-    proof: { proofText: string; proofUrl?: string; proofImageDataUrl?: string }
+    proof: QuestProofInput
   ) => { ok: boolean; error?: string; events?: LedgerEvent[] };
+  rerollQuest: (questId: string) => { ok: boolean; error?: string };
+  updateCalibration: (patch: Partial<RealityCalibration>) => void;
+  changeCapacityMode: (mode: CapacityMode) => void;
   createSideQuest: (input: {
     title: string;
     description: string;
@@ -57,7 +66,7 @@ interface GameContextValue {
       verdictNote?: string;
     },
     punishmentOverride?: { title: string; description: string; skillId?: string }
-  ) => JudgmentSummary | null;
+  ) => { summary?: JudgmentSummary; error?: string };
   sendMagicLink: (email: string) => Promise<{ ok: boolean; message: string }>;
   signOutCloud: () => Promise<void>;
 }
@@ -72,6 +81,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const guestAdapter = useMemo(() => new LocalGuestAdapter(), []);
   const cloudAdapter = useMemo(() => new SupabaseCloudAdapter(), []);
   const cloudAvailable = isSupabaseConfigured();
+
+  // Mirrors latest state for rollover listeners without re-subscribing or causing extra renders
+  const stateRef = useRef<CharacterState | null>(null);
+  stateRef.current = state;
 
   // Serializes cloud upserts so rapid quest completions never overwrite newer state out of order
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -96,20 +109,18 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [guestAdapter, cloudAdapter, cloudAvailable, cloudEmail]
   );
 
+  // Hydrate character state and reconcile cleanly to real-time local todayKey
   useEffect(() => {
     let active = true;
     const client = getSupabaseClient();
 
-    function applyOverdueSettlement(loaded: CharacterState): {
+    function applyReconcile(loaded: CharacterState): {
       state: CharacterState;
       changed: boolean;
     } {
-      const todayKey = getLocalTodayDayKey();
-      if (loaded.currentDayKey >= todayKey) {
-        return { state: loaded, changed: false };
-      }
-      const { state: settled, summaries } = settleOverdueDays(loaded, todayKey);
-      return { state: settled, changed: summaries.length > 0 };
+      const todayKey = getLocalDateKey();
+      const { state: reconciled, changed } = reconcileToToday(loaded, todayKey);
+      return { state: reconciled, changed };
     }
 
     async function syncUser(email: string | null) {
@@ -122,11 +133,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         if (!active || seq !== syncSeqRef.current) return;
 
         if (cloudState) {
-          const { state: settled, changed } = applyOverdueSettlement(cloudState);
-          setState(settled);
-          await guestAdapter.saveState(settled);
+          const { state: reconciled, changed } = applyReconcile(cloudState);
+          stateRef.current = reconciled;
+          setState(reconciled);
+          await guestAdapter.saveState(reconciled);
           if (changed) {
-            await cloudAdapter.saveState(settled);
+            await cloudAdapter.saveState(reconciled);
           }
           setHydrated(true);
           return;
@@ -136,8 +148,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         const local = await guestAdapter.loadState();
         if (!active || seq !== syncSeqRef.current) return;
         if (local) {
-          const { state: settled } = applyOverdueSettlement(local);
-          const upgraded: CharacterState = { ...settled, mode: "cloud" };
+          const { state: reconciled } = applyReconcile(local);
+          const upgraded: CharacterState = { ...reconciled, mode: "cloud" };
+          stateRef.current = upgraded;
           setState(upgraded);
           await guestAdapter.saveState(upgraded);
           await cloudAdapter.saveState(upgraded);
@@ -149,12 +162,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const local = await guestAdapter.loadState();
       if (!active || seq !== syncSeqRef.current) return;
       if (local) {
-        const { state: settled, changed } = applyOverdueSettlement(local);
-        setState(settled);
+        const { state: reconciled, changed } = applyReconcile(local);
+        stateRef.current = reconciled;
+        setState(reconciled);
         if (changed) {
-          await guestAdapter.saveState(settled);
+          await guestAdapter.saveState(reconciled);
         }
       } else {
+        stateRef.current = null;
         setState(null);
       }
       setHydrated(true);
@@ -189,8 +204,42 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     };
   }, [cloudAdapter, guestAdapter]);
 
+  // Automatic real-time midnight rollover checks (strict no-op when local date hasn't changed)
+  useEffect(() => {
+    const checkRollover = () => {
+      const current = stateRef.current;
+      if (!current) return;
+      const todayKey = getLocalDateKey();
+      if (todayKey === current.currentDayKey) return;
+
+      const { state: reconciled, changed } = reconcileToToday(current, todayKey);
+      if (changed) {
+        stateRef.current = reconciled;
+        setState(reconciled);
+        void persist(reconciled);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        checkRollover();
+      }
+    };
+
+    window.addEventListener("focus", checkRollover);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    const intervalId = window.setInterval(checkRollover, 30_000);
+
+    return () => {
+      window.removeEventListener("focus", checkRollover);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.clearInterval(intervalId);
+    };
+  }, [persist]);
+
   const saveCharacter = useCallback(
     (next: CharacterState) => {
+      stateRef.current = next;
       setState(next);
       void persist(next);
     },
@@ -203,6 +252,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, [saveCharacter]);
 
   const resetCharacter = useCallback(async () => {
+    stateRef.current = null;
     setState(null);
     persistQueueRef.current = persistQueueRef.current
       .then(async () => {
@@ -222,17 +272,51 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, [state, saveCharacter]);
 
   const submitQuestProof = useCallback(
-    (
-      questId: string,
-      proof: { proofText: string; proofUrl?: string; proofImageDataUrl?: string }
-    ) => {
+    (questId: string, proof: QuestProofInput) => {
       if (!state) return { ok: false, error: "No active character." };
-      const res = completeQuest(state, questId, proof);
+      const res = completeQuest(
+        state,
+        questId,
+        proof,
+        new Date().toISOString(),
+        getLocalDateKey()
+      );
       if (res.error) {
         return { ok: false, error: res.error };
       }
       saveCharacter(res.state);
       return { ok: true, events: res.events };
+    },
+    [state, saveCharacter]
+  );
+
+  const rerollQuest = useCallback(
+    (questId: string): { ok: boolean; error?: string } => {
+      if (!state) return { ok: false, error: "No active character." };
+      const res = rerollDailyQuest(state, questId, getLocalDateKey());
+      if (res.error) {
+        return { ok: false, error: res.error };
+      }
+      saveCharacter(res.state);
+      return { ok: true };
+    },
+    [state, saveCharacter]
+  );
+
+  const updateCalibration = useCallback(
+    (patch: Partial<RealityCalibration>) => {
+      if (!state) return;
+      const next = updateRealityCalibration(state, patch);
+      saveCharacter(next);
+    },
+    [state, saveCharacter]
+  );
+
+  const changeCapacityMode = useCallback(
+    (mode: CapacityMode) => {
+      if (!state) return;
+      const next = applyCapacityMode(state, mode);
+      saveCharacter(next);
     },
     [state, saveCharacter]
   );
@@ -271,11 +355,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         verdictNote?: string;
       },
       punishmentOverride?: { title: string; description: string; skillId?: string }
-    ) => {
-      if (!state) return null;
-      const res = runMidnightJudgment(state, reflection, punishmentOverride);
+    ): { summary?: JudgmentSummary; error?: string } => {
+      if (!state) return { error: "No active character." };
+      const res = runMidnightJudgment(
+        state,
+        reflection,
+        punishmentOverride,
+        new Date().toISOString(),
+        { realTimeLock: true, todayKey: getLocalDateKey() }
+      );
+      if (res.error) {
+        return { error: res.error };
+      }
       saveCharacter(res.state);
-      return res.summary;
+      return { summary: res.summary };
     },
     [state, saveCharacter]
   );
@@ -313,7 +406,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
     }
     setCloudEmail(null);
-    setState((prev) => (prev ? { ...prev, mode: "guest" } : prev));
+    setState((prev) => {
+      const next = prev ? { ...prev, mode: "guest" as const } : prev;
+      stateRef.current = next;
+      return next;
+    });
   }, []);
 
   const contextValue = useMemo<GameContextValue>(
@@ -327,6 +424,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       resetCharacter,
       swearOath,
       submitQuestProof,
+      rerollQuest,
+      updateCalibration,
+      changeCapacityMode,
       createSideQuest,
       activateInnRest,
       settleEveningCampfire,
@@ -343,6 +443,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       resetCharacter,
       swearOath,
       submitQuestProof,
+      rerollQuest,
+      updateCalibration,
+      changeCapacityMode,
       createSideQuest,
       activateInnRest,
       settleEveningCampfire,

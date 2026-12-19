@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import type { Quest } from "@/lib/engine";
 import {
@@ -15,8 +16,15 @@ import {
 
 interface QuestFocusTimerProps {
   quest: Quest;
+  estimatedMinutes?: number;
   disabled?: boolean;
   onTimerComplete: (quest: Quest) => void;
+}
+
+interface PopoverCoords {
+  top: number;
+  right: number;
+  openAbove: boolean;
 }
 
 /**
@@ -26,17 +34,30 @@ interface QuestFocusTimerProps {
  */
 export const QuestFocusTimer = React.memo(function QuestFocusTimer({
   quest,
+  estimatedMinutes,
   disabled = false,
   onTimerComplete,
 }: QuestFocusTimerProps) {
-  const parsed = useMemo(() => parseDurationMinutesFromTitle(quest.title), [quest.title]);
-  const defaultDurationMs = parsed.minutes * 60_000;
+  const defaultMinutes = useMemo(() => {
+    const explicit = estimatedMinutes ?? quest.estimatedMinutes;
+    if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) {
+      return Math.max(1, Math.min(240, Math.round(explicit)));
+    }
+    return parseDurationMinutesFromTitle(quest.title).minutes;
+  }, [estimatedMinutes, quest.estimatedMinutes, quest.title]);
+
+  const defaultDurationMs = defaultMinutes * 60_000;
 
   const [entry, setEntry] = useState<TimerEntry>(() =>
     focusTimerStore.getEntry(quest.id, defaultDurationMs)
   );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [popoverCoords, setPopoverCoords] = useState<PopoverCoords | null>(null);
+
   const firedFinishRef = useRef(false);
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   // Sync with store (also handles hydration on client mount & pausing when another quest starts)
   useEffect(() => {
@@ -56,6 +77,9 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
   useEffect(() => {
     if (disabled && entry.status === "running") {
       focusTimerStore.reset(quest.id, defaultDurationMs);
+    }
+    if (disabled) {
+      setPickerOpen(false);
     }
   }, [disabled, entry.status, quest.id, defaultDurationMs]);
 
@@ -88,6 +112,45 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
     };
   }, [entry, disabled, quest, onTimerComplete]);
 
+  // Close duration picker on outside click, Escape, scroll, or resize
+  useEffect(() => {
+    if (!pickerOpen) return;
+
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (pillRef.current?.contains(target) || popoverRef.current?.contains(target)) {
+        return;
+      }
+      setPickerOpen(false);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setPickerOpen(false);
+      }
+    };
+
+    const handleViewportChange = () => {
+      setPickerOpen(false);
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleViewportChange, true);
+    window.addEventListener("resize", handleViewportChange);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleViewportChange, true);
+      window.removeEventListener("resize", handleViewportChange);
+    };
+  }, [pickerOpen]);
+
   if (disabled) return null;
 
   const remainingMs = computeRemainingMs(entry, nowMs);
@@ -95,15 +158,37 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
   const isPaused = entry.status === "paused";
   const isFinished = entry.status === "finished";
   const isActive = isRunning || isPaused || isFinished;
+  const displayMinutes = Math.max(1, Math.round(entry.durationMs / 60_000));
 
   const progressRatio =
     entry.durationMs > 0
       ? Math.max(0, Math.min(1, 1 - remainingMs / entry.durationMs))
       : 0;
 
+  function computePopoverCoords(): PopoverCoords | null {
+    const rect = pillRef.current?.getBoundingClientRect();
+    if (!rect || typeof window === "undefined") return null;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openAbove = spaceBelow < 56 && rect.top > 56;
+    return {
+      top: openAbove ? rect.top - 6 : rect.bottom + 6,
+      right: Math.max(8, window.innerWidth - rect.right),
+      openAbove,
+    };
+  }
+
+  function openPicker() {
+    const coords = computePopoverCoords();
+    if (coords) {
+      setPopoverCoords(coords);
+      setPickerOpen(true);
+    }
+  }
+
   function handleStartOrResume(e: React.MouseEvent) {
     e.stopPropagation();
     e.preventDefault();
+    setPickerOpen(false);
     firedFinishRef.current = false;
     focusTimerStore.start(quest.id, entry.durationMs);
   }
@@ -121,14 +206,69 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
     focusTimerStore.reset(quest.id, defaultDurationMs);
   }
 
-  function handleCycleDuration(e: React.MouseEvent) {
+  function handleTogglePicker(e: React.MouseEvent) {
     e.stopPropagation();
     e.preventDefault();
-    const curMins = Math.round(entry.durationMs / 60_000);
-    const idx = PRESET_MINUTES.indexOf(curMins as (typeof PRESET_MINUTES)[number]);
-    const nextMins = PRESET_MINUTES[(idx + 1) % PRESET_MINUTES.length];
-    focusTimerStore.setDuration(quest.id, nextMins * 60_000);
+    if (pickerOpen) {
+      setPickerOpen(false);
+    } else {
+      openPicker();
+    }
   }
+
+  function handleContextMenu(e: React.MouseEvent) {
+    e.stopPropagation();
+    e.preventDefault();
+    openPicker();
+  }
+
+  function handleSelectPreset(e: React.MouseEvent, minutes: number) {
+    e.stopPropagation();
+    e.preventDefault();
+    focusTimerStore.setDuration(quest.id, minutes * 60_000);
+    setPickerOpen(false);
+  }
+
+  const popoverNode =
+    pickerOpen && popoverCoords && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            ref={popoverRef}
+            role="menu"
+            aria-label={`Select focus duration for ${quest.title}`}
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              position: "fixed",
+              top: popoverCoords.top,
+              right: popoverCoords.right,
+              transform: popoverCoords.openAbove ? "translateY(-100%)" : undefined,
+            }}
+            className="z-50 inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#1b1713] p-1 shadow-[0_10px_28px_rgba(0,0,0,0.55)]"
+          >
+            {PRESET_MINUTES.map((mins) => {
+              const selected = displayMinutes === mins;
+              return (
+                <button
+                  key={mins}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  onClick={(e) => handleSelectPreset(e, mins)}
+                  className={`font-mono-num tabular-nums rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+                    selected
+                      ? "border border-amber-lantern/45 bg-amber-lantern/15 text-amber-lantern"
+                      : "border border-transparent text-ash hover:bg-white/[0.08] hover:text-parchment"
+                  }`}
+                >
+                  {mins}m
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )
+      : null;
 
   return (
     <>
@@ -137,37 +277,37 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
         onClick={(e) => e.stopPropagation()}
       >
         {!isActive ? (
-          <div className="inline-flex items-center rounded-full border border-white/[0.08] bg-[#161310]">
-            {!parsed.detected && (
-              <button
-                type="button"
-                onClick={handleCycleDuration}
-                title="Change focus duration"
-                className="font-mono-num rounded-l-full px-2 py-1 text-[11px] text-ash transition-colors hover:text-parchment"
-              >
-                {Math.round(entry.durationMs / 60_000)}m
-              </button>
-            )}
+          <div
+            ref={pillRef}
+            onClick={handleStartOrResume}
+            onContextMenu={handleContextMenu}
+            title={`Start ${displayMinutes}m timer (click duration or right-click to adjust)`}
+            className="inline-flex min-w-[74px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/[0.08] bg-[#161310] px-2.5 py-1 text-[11px] font-medium text-ash transition-colors hover:border-white/20 hover:text-parchment"
+          >
             <button
               type="button"
               onClick={handleStartOrResume}
-              title={`Start ${Math.round(entry.durationMs / 60_000)}m focus timer`}
-              aria-label={`Start focus timer for ${quest.title}`}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-ash transition-colors hover:text-amber-lantern ${
-                parsed.detected
-                  ? "rounded-full"
-                  : "rounded-r-full border-l border-white/[0.08]"
-              }`}
+              title={`Start ${displayMinutes}m focus timer`}
+              aria-label={`Start ${displayMinutes}m focus timer for ${quest.title}`}
+              className="inline-flex items-center justify-center text-ash transition-colors hover:text-amber-lantern focus:outline-none"
             >
-              <Play className="h-3 w-3 fill-current" />
-              {parsed.detected && (
-                <span className="font-mono-num">{Math.round(entry.durationMs / 60_000)}m</span>
-              )}
+              <Play className="h-3 w-3 shrink-0 fill-current" />
+            </button>
+            <button
+              type="button"
+              onClick={handleTogglePicker}
+              title="Click or right-click to change duration"
+              aria-label={`Change focus duration (${displayMinutes}m) for ${quest.title}`}
+              aria-haspopup="menu"
+              aria-expanded={pickerOpen}
+              className="font-mono-num tabular-nums leading-none text-ash transition-colors hover:text-parchment hover:underline hover:decoration-amber-lantern/60 hover:underline-offset-2 focus:outline-none"
+            >
+              {displayMinutes}m
             </button>
           </div>
         ) : (
           <div
-            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${
+            className={`inline-flex min-w-[74px] items-center justify-center gap-1 rounded-full border px-2 py-0.5 ${
               isRunning
                 ? "border-amber-lantern/45 bg-amber-lantern/10"
                 : isFinished
@@ -176,7 +316,7 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
             }`}
           >
             <span
-              className={`font-mono-num px-1 text-[11px] font-medium ${
+              className={`font-mono-num tabular-nums px-1 text-[11px] font-medium ${
                 isRunning
                   ? "text-amber-lantern"
                   : isFinished
@@ -221,6 +361,8 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
           </div>
         )}
       </div>
+
+      {popoverNode}
 
       {/* Subtle bottom-edge amber progress bar (pure GPU scaleX) */}
       {isActive && (

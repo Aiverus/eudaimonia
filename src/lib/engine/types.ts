@@ -28,6 +28,45 @@ export type QuestType = "daily" | "weekly" | "boss" | "side" | "punishment";
 export type QuestStatus = "pending" | "locked_in" | "completed" | "missed";
 export type QuestDifficulty = "easy" | "medium" | "hard" | "boss";
 
+export type QuestMechanic =
+  | "observe"
+  | "interact"
+  | "execute"
+  | "create"
+  | "reflect"
+  | "challenge";
+
+export type MilestoneTier = 1 | 2 | 3 | 4;
+
+export type CapacityMode = "light" | "standard" | "deep";
+
+export type BaselineLevel = "beginner" | "intermediate" | "advanced";
+
+export interface RealityCalibration {
+  dailyBudgetMinutes: number;
+  weekdayCapacityMinutes: number;
+  weekendCapacityMinutes: number;
+  capacityMode: CapacityMode;
+  domainBaselines: Record<string, BaselineLevel>;
+  constraints: string;
+  target90DayOutcome: string;
+}
+
+export interface RecentQuestEntry {
+  templateId: string;
+  mechanic: QuestMechanic;
+  dayKey: string;
+}
+
+export interface QuestProofInput {
+  proofText: string;
+  proofUrl?: string;
+  proofImageDataUrl?: string;
+  proofOutcomeMetric?: string;
+  proofPrerequisiteOverride?: string;
+  proofReflection?: string;
+}
+
 export interface DailyQuestTemplate {
   id: string;
   title: string;
@@ -55,6 +94,18 @@ export interface Quest {
   proofImageDataUrl?: string;
   completedAt?: string;
   createdAt: string;
+  mechanic?: QuestMechanic;
+  tier?: MilestoneTier;
+  estimatedMinutes?: number;
+  baseEstimatedMinutes?: number;
+  promptHint?: string;
+  servesGoal?: string;
+  rerolled?: boolean;
+  proofOutcomeMetric?: string;
+  proofPrerequisiteOverride?: string;
+  proofReflection?: string;
+  proofCriteriaMet?: number;
+  proofCriteriaTotal?: number;
 }
 
 export type ChapterStatus = "locked" | "active" | "completed";
@@ -145,6 +196,7 @@ export interface CharacterState {
   mode: "guest" | "cloud";
   createdAt: string;
   currentDayKey: string; // Local YYYY-MM-DD active game day
+  closedDayKey?: string; // Local YYYY-MM-DD once today's Evening Check-In is sealed
   vision5Yr: string;
   currentBaseline: string;
   day1Oath: string;
@@ -152,6 +204,9 @@ export interface CharacterState {
   archetypeTitle: string;
   archetypeBio: string;
   comfortBoundaries: ComfortBoundaries;
+  realityCalibration?: RealityCalibration;
+  recentQuestIds?: Record<string, RecentQuestEntry[]>;
+  rerollsUsedByDay?: Record<string, string[]>;
   innRestTokens: number; // 0..3
   innRestScheduledForDayKey?: string;
   disciplinedStreak: number;
