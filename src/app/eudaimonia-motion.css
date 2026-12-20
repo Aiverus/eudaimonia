@@ -121,10 +121,12 @@
 /* --------------------------------------------------------------------------
    4. Tactile Card Elevation (::after opacity only — NEVER box-shadow transition)
    -------------------------------------------------------------------------- */
-.eu-card-elevate {
-  position: relative;
-  background-color: var(--surface-panel);
-  border: 1px solid rgba(201, 162, 75, 0.14);
+@layer components {
+  .eu-card-elevate {
+    position: relative;
+    background-color: var(--surface-panel);
+    border: 1px solid rgba(201, 162, 75, 0.14);
+  }
 }
 
 .eu-card-elevate::after {

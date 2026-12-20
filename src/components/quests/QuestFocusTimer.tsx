@@ -72,6 +72,8 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
   const prevRunningRef = useRef(false);
   const disabledRef = useRef(disabled);
   disabledRef.current = disabled;
+  const defaultDurationMsRef = useRef(defaultDurationMs);
+  defaultDurationMsRef.current = defaultDurationMs;
   const onBeforeStatusChangeRef = useRef(onBeforeStatusChange);
   onBeforeStatusChangeRef.current = onBeforeStatusChange;
   const onActiveQuestChangeRef = useRef(onActiveQuestChange);
@@ -85,7 +87,7 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
   // Emits onActiveQuestChange strictly when running state transitions — NEVER on the 1s tick.
   useEffect(() => {
     const sync = () => {
-      const next = focusTimerStore.getEntry(quest.id, defaultDurationMs);
+      const next = focusTimerStore.getEntry(quest.id, defaultDurationMsRef.current);
       setEntry(next);
       setNowMs(Date.now());
       if (next.status !== "finished") {
@@ -106,6 +108,11 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
         onActiveQuestChangeRef.current?.(quest.id, false);
       }
     };
+  }, [quest.id]);
+
+  // Reflect capacity-mode defaultDurationMs changes immediately on idle non-custom timers
+  useEffect(() => {
+    setEntry(focusTimerStore.getEntry(quest.id, defaultDurationMs));
   }, [quest.id, defaultDurationMs]);
 
   // Reset running timer cleanly if quest is completed manually or day closes
@@ -217,7 +224,9 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
 
   function computePopoverCoords(): PopoverCoords | null {
     const rect = pillRef.current?.getBoundingClientRect();
-    if (!rect || typeof window === "undefined") return null;
+    if (!rect || (rect.width === 0 && rect.height === 0) || typeof window === "undefined") {
+      return null;
+    }
     const spaceBelow = window.innerHeight - rect.bottom;
     const openAbove = spaceBelow < 56 && rect.top > 56;
     return {
@@ -241,7 +250,7 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
     setPickerOpen(false);
     firedFinishRef.current = false;
     onBeforeStatusChangeRef.current?.(quest.id, true, getSourceCardEl());
-    focusTimerStore.start(quest.id, entry.durationMs);
+    focusTimerStore.start(quest.id, defaultDurationMs);
   }
 
   function handlePause(e: React.MouseEvent) {

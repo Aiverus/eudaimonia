@@ -179,46 +179,22 @@ export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProp
     const stage = stageRef.current;
     if (!stage) return;
 
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedMotionMql =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
 
-    let isVisible = true;
+    let prefersReducedMotion = reducedMotionMql?.matches ?? false;
+    let isIntersecting = true;
+    let isDocumentVisible = typeof document === "undefined" ? true : !document.hidden;
     let rafId = 0;
     let lastTime = performance.now();
     let ambientAngle = 0.12;
     let radiusX = 360;
     let radiusZ = 180;
 
-    const updateDimensions = () => {
-      const w = stage.clientWidth || window.innerWidth;
-      if (w < 520) {
-        radiusX = Math.max(135, w * 0.39);
-        radiusZ = 95;
-      } else if (w < 960) {
-        radiusX = Math.min(310, w * 0.36);
-        radiusZ = 145;
-      } else {
-        radiusX = Math.min(460, w * 0.34);
-        radiusZ = 195;
-      }
-    };
-
-    updateDimensions();
-
-    const resizeObserver =
-      typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateDimensions) : null;
-    resizeObserver?.observe(stage);
-
-    const renderFrame = (now: number) => {
-      const dt = Math.min(48, now - lastTime);
-      lastTime = now;
-
-      if (!prefersReducedMotion) {
-        ambientAngle += dt * 0.00018;
-      }
-
-      const scrollP = scrollProgressRef.current;
+    const paintFrame = () => {
+      const scrollP = prefersReducedMotion ? 0 : scrollProgressRef.current;
       const totalAngle = ambientAngle + scrollP * Math.PI * 0.68;
 
       for (let i = 0; i < ORBIT_CARDS.length; i++) {
@@ -236,11 +212,69 @@ export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProp
         el.style.opacity = next.opacity;
         el.style.zIndex = String(next.zIndex);
       }
+    };
 
-      if (isVisible) {
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const renderFrame = (now: number) => {
+      rafId = 0;
+      const dt = Math.min(48, now - lastTime);
+      lastTime = now;
+
+      if (!prefersReducedMotion) {
+        ambientAngle += dt * 0.00018;
+      }
+
+      paintFrame();
+
+      if (isIntersecting && isDocumentVisible && !prefersReducedMotion) {
         rafId = window.requestAnimationFrame(renderFrame);
       }
     };
+
+    const syncPlayback = () => {
+      if (prefersReducedMotion) {
+        stopLoop();
+        paintFrame();
+        return;
+      }
+      if (isIntersecting && isDocumentVisible) {
+        if (!rafId) {
+          lastTime = performance.now();
+          rafId = window.requestAnimationFrame(renderFrame);
+        }
+      } else {
+        stopLoop();
+      }
+    };
+
+    const updateDimensions = () => {
+      const w = stage.clientWidth || window.innerWidth;
+      if (w < 520) {
+        radiusX = Math.max(135, w * 0.39);
+        radiusZ = 95;
+      } else if (w < 960) {
+        radiusX = Math.min(310, w * 0.36);
+        radiusZ = 145;
+      } else {
+        radiusX = Math.min(460, w * 0.34);
+        radiusZ = 195;
+      }
+      if (prefersReducedMotion) {
+        paintFrame();
+      }
+    };
+
+    updateDimensions();
+
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateDimensions) : null;
+    resizeObserver?.observe(stage);
 
     const observer =
       typeof IntersectionObserver !== "undefined"
@@ -248,27 +282,35 @@ export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProp
             (entries) => {
               const entry = entries[0];
               if (!entry) return;
-              const wasVisible = isVisible;
-              isVisible = entry.isIntersecting;
-              if (isVisible && !wasVisible) {
-                lastTime = performance.now();
-                rafId = window.requestAnimationFrame(renderFrame);
-              } else if (!isVisible && rafId) {
-                window.cancelAnimationFrame(rafId);
-                rafId = 0;
-              }
+              isIntersecting = entry.isIntersecting;
+              syncPlayback();
             },
             { rootMargin: "120px 0px" }
           )
         : null;
 
     observer?.observe(stage);
-    rafId = window.requestAnimationFrame(renderFrame);
+
+    const handleVisibilityChange = () => {
+      isDocumentVisible = !document.hidden;
+      syncPlayback();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    const handleReducedMotionChange = (event: MediaQueryListEvent) => {
+      prefersReducedMotion = event.matches;
+      syncPlayback();
+    };
+    reducedMotionMql?.addEventListener?.("change", handleReducedMotionChange);
+
+    syncPlayback();
 
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
+      stopLoop();
       observer?.disconnect();
       resizeObserver?.disconnect();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      reducedMotionMql?.removeEventListener?.("change", handleReducedMotionChange);
     };
   }, [scrollProgressRef]);
 

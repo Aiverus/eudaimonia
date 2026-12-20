@@ -13,6 +13,7 @@ import {
   CAPACITY_MULTIPLIER,
   computeAdaptiveDomainTier,
   getRealityCalibration,
+  syncDurationInDescription,
   TIER_DURATION_MULTIPLIER,
   TIER_XP_MULTIPLIER,
 } from "./calibration";
@@ -859,7 +860,11 @@ export function selectRotatedQuestForSkill(
     resolveQuestPlaceholders(chosen.title, placeholderCtx),
     estimatedMinutes
   );
-  const description = resolveQuestPlaceholders(chosen.description, placeholderCtx);
+  const description = syncDurationInDescription(
+    resolveQuestPlaceholders(chosen.description, placeholderCtx),
+    chosen.defaultMinutes,
+    estimatedMinutes
+  );
   const promptHint = resolveQuestPlaceholders(chosen.promptHint, placeholderCtx);
   const servesGoal = buildServesGoalLabel(state);
 

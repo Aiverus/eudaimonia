@@ -152,13 +152,11 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
   const insights: PatternInsight[] = [];
 
   // Insight A: Obstacle & Trigger Pattern
-  const frictionLogs = logs.filter(
-    (l) =>
-      l.obstacleNote &&
-      l.obstacleNote.trim().length > 4 &&
-      l.obstacleNote.toLowerCase() !== "none" &&
-      l.obstacleNote.toLowerCase() !== "none noted."
-  );
+  const frictionLogs = logs.filter((l) => {
+    const trimmed = l.obstacleNote?.trim() ?? "";
+    const lower = trimmed.toLowerCase();
+    return trimmed.length > 4 && lower !== "none" && lower !== "none noted.";
+  });
 
   if (frictionLogs.length > 0) {
     const bucketCounts = TRIGGER_BUCKETS.map((bucket) => {

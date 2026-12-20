@@ -25,16 +25,16 @@ export const ForgeBuildRequestSchema = z.object({
 });
 
 export const ForgedBuildSchema = z.object({
-  archetypeClass: z.string(),
-  archetypeTitle: z.string(),
-  archetypeBio: z.string(),
+  archetypeClass: z.string().min(1).max(80),
+  archetypeTitle: z.string().min(1).max(80),
+  archetypeBio: z.string().min(1).max(500),
   skills: z
     .array(
       z.object({
-        id: z.string(),
-        name: z.string(),
-        icon: z.string(),
-        description: z.string(),
+        id: z.string().min(1).max(80),
+        name: z.string().min(1).max(80),
+        icon: z.string().min(1).max(40),
+        description: z.string().min(1).max(300),
         primaryAttribute: AttributeKeySchema,
         secondaryAttribute: AttributeKeySchema.optional(),
         decayGraceDays: z.number().int().min(2).max(5).default(3),
@@ -46,16 +46,16 @@ export const ForgedBuildSchema = z.object({
   chapters: z
     .array(
       z.object({
-        index: z.number().int().min(1),
+        index: z.number().int().min(1).max(8),
         yearHorizon: z.number().int().min(1).max(5),
-        title: z.string(),
-        subtitle: z.string(),
-        theme: z.string(),
-        milestoneSummary: z.string(),
-        durationDays: z.number().int().default(90),
-        bossTitle: z.string(),
-        bossDescription: z.string(),
-        bossSkillId: z.string(),
+        title: z.string().min(1).max(120),
+        subtitle: z.string().min(1).max(120),
+        theme: z.string().min(1).max(160),
+        milestoneSummary: z.string().min(1).max(300),
+        durationDays: z.number().int().min(7).max(365).default(90),
+        bossTitle: z.string().min(1).max(160),
+        bossDescription: z.string().min(1).max(400),
+        bossSkillId: z.string().min(1).max(80),
       })
     )
     .min(5)
@@ -63,26 +63,89 @@ export const ForgedBuildSchema = z.object({
   dailyTemplates: z
     .array(
       z.object({
-        id: z.string(),
-        title: z.string(),
-        description: z.string(),
-        skillId: z.string(),
+        id: z.string().min(1).max(80),
+        title: z.string().min(1).max(160),
+        description: z.string().min(1).max(400),
+        skillId: z.string().min(1).max(80),
         xpReward: z.number().int().min(20).max(80),
         difficulty: z.enum(["easy", "medium", "hard"]),
-        chapterIndex: z.number().int().min(1).default(1),
+        chapterIndex: z.number().int().min(1).max(8).default(1),
       })
     )
     .min(3)
     .max(4),
   weeklyChallenge: z.object({
-    title: z.string(),
-    description: z.string(),
-    skillId: z.string(),
+    title: z.string().min(1).max(160),
+    description: z.string().min(1).max(400),
+    skillId: z.string().min(1).max(80),
     xpReward: z.number().int().min(80).max(160),
   }),
 });
 
 export type ForgedBuild = z.infer<typeof ForgedBuildSchema>;
+
+export function sanitizeForgedBuild(data: ForgedBuild): ForgedBuild {
+  const seenSkillIds = new Set<string>();
+  const skills = data.skills.map((s, idx) => {
+    const baseId = (s.id.trim() || `skill_${idx + 1}`).slice(0, 72);
+    let uniqueId = baseId;
+    let suffix = idx + 1;
+    while (seenSkillIds.has(uniqueId)) {
+      uniqueId = `${baseId}_${suffix++}`.slice(0, 80);
+    }
+    seenSkillIds.add(uniqueId);
+    return { ...s, id: uniqueId };
+  });
+
+  // Ensure at least one Chapter 1 skill exists
+  if (!skills.some((s) => s.chapterIndex === 1) && skills.length > 0) {
+    skills[0] = { ...skills[0], chapterIndex: 1 };
+  }
+
+  const chapter1SkillIds = new Set(
+    skills.filter((s) => s.chapterIndex === 1).map((s) => s.id)
+  );
+  const fallbackChapter1SkillId =
+    skills.find((s) => s.chapterIndex === 1)?.id ?? skills[0].id;
+
+  const seenTemplateIds = new Set<string>();
+  const dailyTemplates = data.dailyTemplates.map((d, idx) => {
+    const baseId = (d.id.trim() || `tpl_${idx + 1}`).slice(0, 72);
+    let uniqueId = baseId;
+    let suffix = idx + 1;
+    while (seenTemplateIds.has(uniqueId)) {
+      uniqueId = `${baseId}_${suffix++}`.slice(0, 80);
+    }
+    seenTemplateIds.add(uniqueId);
+    return {
+      ...d,
+      id: uniqueId,
+      chapterIndex: 1,
+      skillId: chapter1SkillIds.has(d.skillId)
+        ? d.skillId
+        : fallbackChapter1SkillId,
+    };
+  });
+
+  return {
+    ...data,
+    skills,
+    chapters: data.chapters.map((c, idx) => ({
+      ...c,
+      index: idx + 1,
+      bossSkillId: seenSkillIds.has(c.bossSkillId)
+        ? c.bossSkillId
+        : fallbackChapter1SkillId,
+    })),
+    dailyTemplates,
+    weeklyChallenge: {
+      ...data.weeklyChallenge,
+      skillId: seenSkillIds.has(data.weeklyChallenge.skillId)
+        ? data.weeklyChallenge.skillId
+        : fallbackChapter1SkillId,
+    },
+  };
+}
 
 export const PunishmentRequestSchema = z.object({
   missedQuestTitles: z.array(z.string().min(1).max(160)).min(1).max(10),

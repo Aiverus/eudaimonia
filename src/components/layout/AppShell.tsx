@@ -33,15 +33,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     hydrated,
     cloudAvailable,
     cloudEmail,
+    storageError,
+    clearStorageError,
     sendMagicLink,
     signOutCloud,
     resetCharacter,
   } = useGame();
 
   const [showAccountModal, setShowAccountModal] = useState(false);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+
+  function closeAccountModal() {
+    setShowAccountModal(false);
+    setConfirmingReset(false);
+  }
 
   if (!hydrated) {
     return (
@@ -226,6 +235,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           id="main-board"
           className="relative z-[1] mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 lg:px-8 lg:py-9"
         >
+          {storageError && (
+            <div
+              role="status"
+              className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-crimson/35 bg-crimson/10 px-3.5 py-2.5 text-xs text-[#ffb09e]"
+            >
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{storageError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearStorageError}
+                aria-label="Dismiss storage warning"
+                className="rounded-md p-0.5 text-[#ffb09e]/80 hover:bg-white/10 hover:text-parchment"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>
@@ -253,7 +281,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Settings / Cloud Sync Modal */}
       {showAccountModal && (
         <ModalPortal
-          onClose={() => setShowAccountModal(false)}
+          onClose={closeAccountModal}
           ariaLabel="Account and Sync Settings"
         >
           <TavernCard variant="elevated" className="my-auto w-full max-w-md p-6">
@@ -270,12 +298,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <button
                 type="button"
-                onClick={() => setShowAccountModal(false)}
+                aria-label="Close settings"
+                onClick={closeAccountModal}
                 className="rounded-lg p-1 text-ash hover:bg-white/5 hover:text-parchment"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {storageError && (
+              <div
+                role="status"
+                className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-xs text-[#ffb09e]"
+              >
+                <div className="flex items-start gap-2">
+                  <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{storageError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={clearStorageError}
+                  aria-label="Dismiss storage error"
+                  className="rounded-md p-0.5 text-[#ffb09e]/80 hover:bg-white/10 hover:text-parchment"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
 
             <div className="scroll-divider my-4" />
 
@@ -284,7 +333,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={async () => {
                   await signOutCloud();
-                  setShowAccountModal(false);
+                  closeAccountModal();
                 }}
                 className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-parchment hover:border-white/25"
               >
@@ -292,10 +341,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             ) : (
               <form onSubmit={handleMagicLink} className="space-y-3">
-                <label className="block text-xs font-medium text-parchment/90">
+                <label
+                  htmlFor="account-sync-email"
+                  className="block text-xs font-medium text-parchment/90"
+                >
                   Sync across devices with Magic Link
                 </label>
                 <input
+                  id="account-sync-email"
                   type="email"
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
@@ -325,27 +378,59 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="scroll-divider my-4" />
 
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  await resetCharacter();
-                  setShowAccountModal(false);
-                  router.push("/onboarding");
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-crimson/35 bg-crimson/10 px-3.5 py-2 text-xs font-medium text-[#ff9b87] hover:bg-crimson/20"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset &amp; Rebuild Vision
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAccountModal(false)}
-                className="rounded-xl px-3.5 py-2 text-xs text-ash hover:text-parchment"
-              >
-                Close
-              </button>
-            </div>
+            {confirmingReset ? (
+              <div className="space-y-3 rounded-xl border border-crimson/35 bg-crimson/10 p-3.5">
+                <p className="text-xs leading-relaxed text-[#ffb09e]">
+                  Are you sure? This erases your character &amp; logs.
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={resetting}
+                    onClick={() => setConfirmingReset(false)}
+                    className="rounded-xl px-3 py-1.5 text-xs text-ash hover:text-parchment disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resetting}
+                    onClick={async () => {
+                      setResetting(true);
+                      try {
+                        await resetCharacter({ skipStateNull: true });
+                        closeAccountModal();
+                        router.push("/onboarding");
+                      } finally {
+                        setResetting(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#d95b43] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {resetting ? "Resetting..." : "Confirm Reset"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmingReset(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-crimson/35 bg-crimson/10 px-3.5 py-2 text-xs font-medium text-[#ff9b87] hover:bg-crimson/20"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset &amp; Rebuild Vision
+                </button>
+                <button
+                  type="button"
+                  onClick={closeAccountModal}
+                  className="rounded-xl px-3.5 py-2 text-xs text-ash hover:text-parchment"
+                >
+                  Close
+                </button>
+              </div>
+            )}
           </TavernCard>
         </ModalPortal>
       )}

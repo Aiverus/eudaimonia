@@ -21,6 +21,7 @@ import {
   getTodayBudgetMinutes,
   getWeeklyPrerequisiteStatus,
   getWeeklyRecalibrationSuggestions,
+  parseDurationMinutesFromTitle,
   QUEST_LIBRARY,
   reconcileToToday,
   rerollDailyQuest,
@@ -1162,5 +1163,200 @@ describe("Eudaimonia Pure RPG Engine", () => {
     expect(summaries[1].punishmentTriggered).toBe(true); // Day 2 missed
     expect(settled.currentDayKey).toBe("2026-12-04");
     expect(settled.punishmentLocked).toBe(true);
+  });
+
+  it("BUG-05 & BUG-36: does not decay rusty skills at idleDays === decayGraceDays and reports exact XP lost on de-level", () => {
+    const skill = makeBaseSkill({
+      level: 2,
+      currentXp: 10,
+      lastPracticedDate: BASE_TODAY,
+      decayGraceDays: 3,
+    });
+
+    // idleDays === 3 === decayGraceDays ("rusty") -> 0 XP decayed
+    expect(getSkillStatus(skill, "2026-12-04")).toBe("rusty");
+    const atGrace = applyDailyDecay([skill], 1, "2026-12-04");
+    expect(atGrace.totalXpDecayed).toBe(0);
+    expect(atGrace.events).toHaveLength(0);
+    expect(atGrace.skills[0].level).toBe(2);
+    expect(atGrace.skills[0].currentXp).toBe(10);
+
+    // idleDays === 4 > decayGraceDays ("decaying") -> de-levels to Level 1 with exact XP delta
+    const pastGrace = applyDailyDecay([skill], 1, "2026-12-05");
+    const nextLevel = 1;
+    const expectedNextXp = Math.round(xpToNextLevel(nextLevel) * 0.75); // 75
+    const expectedActualLoss = skill.currentXp + (xpToNextLevel(nextLevel) - expectedNextXp); // 10 + 25 = 35
+
+    expect(pastGrace.skills[0].level).toBe(nextLevel);
+    expect(pastGrace.skills[0].currentXp).toBe(expectedNextXp);
+    expect(pastGrace.totalXpDecayed).toBe(expectedActualLoss);
+    const decayEvent = pastGrace.events.find((e) => e.type === "decay");
+    expect(decayEvent?.xpDelta).toBe(-expectedActualLoss);
+    expect(decayEvent?.title).toContain(`-${expectedActualLoss} XP`);
+  });
+
+  it("BUG-10: bulk-settles >120-day gaps cleanly so currentDayKey and spawned dailies align with todayKey", () => {
+    const state = makeBaseState({
+      disciplinedStreak: 12,
+      skills: [makeBaseSkill({ level: 3, currentXp: 40, lastPracticedDate: BASE_TODAY })],
+    });
+
+    const farFutureToday = addDaysToDayKey(BASE_TODAY, 200); // 200-day gap (> 120)
+    const reconciled = reconcileToToday(state, farFutureToday, `${farFutureToday}T09:00:00.000Z`);
+
+    expect(reconciled.changed).toBe(true);
+    expect(reconciled.state.currentDayKey).toBe(farFutureToday);
+    expect(reconciled.state.closedDayKey).toBeUndefined();
+    expect(reconciled.state.disciplinedStreak).toBe(0);
+
+    const todayDailies = reconciled.state.quests.filter(
+      (q) => q.type === "daily" && q.dueDate === farFutureToday
+    );
+    expect(todayDailies.length).toBe(1);
+    expect(todayDailies[0].dueDate).toBe(reconciled.state.currentDayKey);
+    // Did not allocate 200 days of per-day quests/events
+    expect(reconciled.state.quests.length).toBeLessThan(20);
+    expect(reconciled.state.events.length).toBeLessThan(20);
+    // Skill decayed during the extended absence
+    expect(reconciled.state.skills[0].level).toBe(1);
+    expect(reconciled.state.skills[0].currentXp).toBe(0);
+  });
+
+  it("BUG-12: preserves streak for completed Day 1 without evening check-in and retains future Rest Shields", () => {
+    const base = makeBaseState({ innRestTokens: 1 });
+    const withFutureShield = scheduleInnRest(base, "2026-12-03").state;
+    const completedDay1 = completeQuest(
+      withFutureShield,
+      "q_day_1",
+      { proofText: "Completed full 60m systems coding session with unit tests." },
+      BASE_NOW_ISO,
+      BASE_TODAY
+    ).state;
+
+    // Midnight passes without manual evening check-in
+    const settled = settleOverdueDays(completedDay1, "2026-12-02", "2026-12-02T08:00:00.000Z");
+    expect(settled.summaries).toHaveLength(1);
+    expect(settled.summaries[0].dayStatus).toBe("disciplined");
+    expect(settled.summaries[0].innRestProtected).toBe(false);
+    expect(settled.state.disciplinedStreak).toBe(1);
+    expect(settled.state.totalDisciplinedDays).toBe(1);
+    // Future shield scheduled for 2026-12-03 must remain intact
+    expect(settled.state.innRestScheduledForDayKey).toBe("2026-12-03");
+  });
+
+  it("BUG-09: rejects completeQuest on closed-day daily quests even after local midnight passes", () => {
+    const closedYesterday = makeBaseState({
+      currentDayKey: BASE_TODAY,
+      closedDayKey: BASE_TODAY,
+    });
+    // Local clock is now tomorrow (2026-12-02), before reconcileToToday has run
+    const attempt = completeQuest(
+      closedYesterday,
+      "q_day_1",
+      { proofText: "Trying to log yesterday's daily quest after midnight on a closed day." },
+      "2026-12-02T00:05:00.000Z",
+      "2026-12-02"
+    );
+    expect(attempt.error).toContain("closed");
+  });
+
+  it("BUG-13: accepts concrete Unicode (Vietnamese & Japanese) daily proof notes", () => {
+    const vnProof = validateDailyProof("Hoàn thành bài tập thuật toán và viết unit test đầy đủ.");
+    expect(vnProof.valid).toBe(true);
+
+    const jpProof = validateDailyProof("アルゴリズムの練習問題を３問解いてテストを書いた。");
+    expect(jpProof.valid).toBe(true);
+
+    // Pure punctuation filler still rejected
+    expect(validateDailyProof("!!! ??? --- ... === +++").valid).toBe(false);
+  });
+
+  it("BUG-36: excludes whitespace-padded 'None ' and 'None noted. ' from friction patterns and syncs description durations", () => {
+    const state = makeBaseState({
+      dailyLogs: [
+        {
+          dayKey: "2026-12-01",
+          status: "disciplined",
+          winNote: "Shipped feature cleanly",
+          obstacleNote: "None ",
+          disciplineRating: 5,
+          xpEarned: 50,
+          xpDecayed: 0,
+          completedCount: 1,
+          missedCount: 0,
+          judgedAt: "2026-12-01T23:55:00.000Z",
+        },
+        {
+          dayKey: "2026-12-02",
+          status: "disciplined",
+          winNote: "Shipped tests cleanly",
+          obstacleNote: "  None noted.  ",
+          disciplineRating: 5,
+          xpEarned: 50,
+          xpDecayed: 0,
+          completedCount: 1,
+          missedCount: 0,
+          judgedAt: "2026-12-02T23:55:00.000Z",
+        },
+      ],
+    });
+
+    const report = analyzeHabitPatterns(state);
+    expect(report.insights.find((i) => i.category === "trigger")?.id).toBe("pat_trigger_empty");
+
+    // Description duration wording stays synchronized when capacity mode changes
+    const timedState = makeBaseState({
+      quests: [
+        {
+          ...makeBaseState().quests[0],
+          id: "q_desc_sync",
+          title: "60m Uninterrupted Build Block",
+          description:
+            "Put your phone in another room and execute a focused 60-minute build block advancing your project.",
+          estimatedMinutes: 60,
+        },
+      ],
+    });
+    const lightState = applyCapacityMode(timedState, "light");
+    const lightQuest = lightState.quests.find((q) => q.id === "q_desc_sync")!;
+    expect(lightQuest.title).toBe("40m Uninterrupted Build Block");
+    expect(lightQuest.description).toContain("40-minute build block");
+    expect(lightQuest.description).not.toContain("60-minute");
+
+    const deepState = applyCapacityMode(lightState, "deep");
+    const deepQuest = deepState.quests.find((q) => q.id === "q_desc_sync")!;
+    expect(deepQuest.title).toBe("75m Uninterrupted Build Block");
+    expect(deepQuest.description).toContain("75-minute build block");
+  });
+
+  it("BUG-35: shared parseDurationMinutesFromTitle parses decimal hours and avoids meter distances", () => {
+    expect(parseDurationMinutesFromTitle("1.5h Deep Architecture Review")).toEqual({
+      minutes: 90,
+      detected: true,
+    });
+    expect(parseDurationMinutesFromTitle("1h 30m Systems Study")).toEqual({
+      minutes: 90,
+      detected: true,
+    });
+    expect(parseDurationMinutesFromTitle("60m Monastic Deep Sprint")).toEqual({
+      minutes: 60,
+      detected: true,
+    });
+    expect(parseDurationMinutesFromTitle("Run 800m at track")).toEqual({
+      minutes: 25,
+      detected: false,
+    });
+    expect(parseDurationMinutesFromTitle("400m sprint intervals")).toEqual({
+      minutes: 25,
+      detected: false,
+    });
+    expect(parseDurationMinutesFromTitle("100m dash warm-up")).toEqual({
+      minutes: 25,
+      detected: false,
+    });
+    expect(parseDurationMinutesFromTitle("Swim 100m freestyle")).toEqual({
+      minutes: 25,
+      detected: false,
+    });
   });
 });

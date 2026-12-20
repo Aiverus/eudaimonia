@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Circle,
@@ -9,6 +9,7 @@ import {
   Link2,
   ShieldAlert,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -24,8 +25,55 @@ import {
   type Skill,
 } from "@/lib/engine";
 import { useGame } from "@/components/providers/GameProvider";
+import { uploadBossProofImage } from "@/lib/storage/supabase";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_GUEST_IMAGE_DIM = 1024;
+const GUEST_IMAGE_JPEG_QUALITY = 0.72;
+
+function compressGuestImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => {
+      reject(new Error("Could not read the selected image file. Please try another file."));
+    };
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("Could not decode the selected image file."));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => {
+        reject(new Error("The selected file could not be loaded as a valid image."));
+      };
+      img.onload = () => {
+        try {
+          const longest = Math.max(img.width, img.height);
+          const scale = longest > MAX_GUEST_IMAGE_DIM ? MAX_GUEST_IMAGE_DIM / longest : 1;
+          const targetWidth = Math.max(1, Math.round(img.width * scale));
+          const targetHeight = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(reader.result as string);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+          const compressed = canvas.toDataURL("image/jpeg", GUEST_IMAGE_JPEG_QUALITY);
+          resolve(compressed);
+        } catch {
+          reject(new Error("Failed to compress proof image."));
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 interface ProofModalProps {
   quest: Quest;
@@ -42,7 +90,7 @@ export function ProofModal({
   onClose,
   onSubmit,
 }: ProofModalProps) {
-  const { state: ctxState } = useGame();
+  const { state: ctxState, cloudEmail } = useGame();
   const state = propState ?? ctxState;
 
   const [proofText, setProofText] = useState(quest.proofText ?? "");
@@ -57,12 +105,23 @@ export function ProofModal({
   const [proofImageDataUrl, setProofImageDataUrl] = useState<string | undefined>(
     quest.proofImageDataUrl
   );
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl && localPreviewUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(localPreviewUrl);
+      }
+    };
+  }, [localPreviewUrl]);
 
   const isBoss = quest.type === "boss";
   const isWeekly = quest.type === "weekly";
   const isPunishment = quest.type === "punishment";
-  const isDailyOrSide = !isBoss && !isWeekly && !isPunishment;
+  const usesDailyProofValidation = !isBoss && !isWeekly;
 
   const dailyCheck = useMemo(() => validateDailyProof(proofText), [proofText]);
   const trimmedProofLen = proofText.trim().length;
@@ -95,25 +154,71 @@ export function ProofModal({
   const bossTier: MilestoneTier = (quest.tier ??
     Math.min(4, Math.max(1, quest.chapterIndex))) as MilestoneTier;
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 1_500_000) {
-      setError("Please keep proof images under 1.5 MB.");
+
+    if (!file.type.startsWith("image/")) {
+      setError("Please select a valid image file (JPEG, PNG, WebP, or GIF).");
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setProofImageDataUrl(reader.result);
-        setError(null);
+
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError("Please keep proof images under 2 MB.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
+    setError(null);
+    setUploadingImage(true);
+
+    try {
+      if (cloudEmail) {
+        const res = await uploadBossProofImage(file);
+        if (!res.ok) {
+          setError(res.error || "Failed to upload proof image.");
+          if (fileInputRef.current) fileInputRef.current.value = "";
+          return;
+        }
+        const objectUrl = URL.createObjectURL(file);
+        setLocalPreviewUrl((prev) => {
+          if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+          return objectUrl;
+        });
+        setProofImageDataUrl(res.path);
+      } else {
+        const compressedDataUrl = await compressGuestImage(file);
+        setLocalPreviewUrl((prev) => {
+          if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+          return null;
+        });
+        setProofImageDataUrl(compressedDataUrl);
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not process the selected proof image."
+      );
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
+  function handleRemoveImage() {
+    setLocalPreviewUrl((prev) => {
+      if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setProofImageDataUrl(undefined);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setError(null);
   }
 
   function handleConfirm(e: React.FormEvent) {
     e.preventDefault();
+    if (uploadingImage) return;
+
     const cleanedUrl = proofUrl.trim();
     if (cleanedUrl && !/^https?:\/\//i.test(cleanedUrl)) {
       setError("Deliverable link must start with https:// or http://");
@@ -129,7 +234,7 @@ export function ProofModal({
       proofReflection: proofReflection.trim() || undefined,
     };
 
-    if (isDailyOrSide) {
+    if (usesDailyProofValidation) {
       const check = validateDailyProof(proofText);
       if (!check.valid) {
         setError(check.error || "Write at least 15 non-filler characters of concrete proof.");
@@ -168,7 +273,15 @@ export function ProofModal({
       : 0;
   const weeklyPrereqPercent = Math.round(weeklyPrereqRatio * 100);
 
-  const submitDisabled = isBoss && bossStatus ? !bossStatus.allMet : false;
+  const submitDisabled = uploadingImage || (isBoss && bossStatus ? !bossStatus.allMet : false);
+  const previewSrc =
+    localPreviewUrl ??
+    (proofImageDataUrl &&
+    (proofImageDataUrl.startsWith("data:image/") ||
+      proofImageDataUrl.startsWith("blob:") ||
+      /^https?:\/\//i.test(proofImageDataUrl))
+      ? proofImageDataUrl
+      : null);
 
   return (
     <ModalPortal onClose={onClose} ariaLabel={quest.title}>
@@ -389,23 +502,21 @@ export function ProofModal({
                   ? "Accountability Trial Proof"
                   : "Concrete Proof: what did you actually do?"}
               </label>
-              {!isPunishment && (
-                <span
-                  className={`font-mono-num text-[11px] ${
-                    isBoss
-                      ? trimmedProofLen >= 30 || /^https?:\/\/\S+\.\S+/i.test(proofUrl.trim())
-                        ? "text-verdant"
-                        : "text-ash"
-                      : dailyCheck.valid
+              <span
+                className={`font-mono-num text-[11px] ${
+                  isBoss
+                    ? trimmedProofLen >= 30 || /^https?:\/\/\S+\.\S+/i.test(proofUrl.trim())
                       ? "text-verdant"
                       : "text-ash"
-                  }`}
-                >
-                  {isBoss
-                    ? `${trimmedProofLen}/30 chars`
-                    : `${trimmedProofLen}/15 chars min`}
-                </span>
-              )}
+                    : dailyCheck.valid
+                    ? "text-verdant"
+                    : "text-ash"
+                }`}
+              >
+                {isBoss
+                  ? `${trimmedProofLen}/30 chars`
+                  : `${trimmedProofLen}/15 chars min`}
+              </span>
             </div>
 
             {quest.promptHint && !isPunishment && (
@@ -432,7 +543,7 @@ export function ProofModal({
               className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
             />
 
-            {isDailyOrSide && trimmedProofLen >= 15 && !dailyCheck.valid && !error && (
+            {usesDailyProofValidation && trimmedProofLen >= 15 && !dailyCheck.valid && !error && (
               <p className="mt-1.5 text-[11px] text-[#ff9b87]">{dailyCheck.error}</p>
             )}
           </div>
@@ -492,22 +603,49 @@ export function ProofModal({
                   Photo / Screenshot (optional)
                 </label>
                 <input
+                  ref={fileInputRef}
                   type="file"
                   accept="image/*"
+                  disabled={uploadingImage}
                   onChange={handleFileChange}
-                  className="block w-full text-xs text-ash file:mr-2 file:rounded-lg file:border file:border-white/15 file:bg-white/[0.05] file:px-2.5 py-1 file:text-xs file:text-parchment"
+                  className="block w-full text-xs text-ash file:mr-2 file:rounded-lg file:border file:border-white/15 file:bg-white/[0.05] file:px-2.5 py-1 file:text-xs file:text-parchment disabled:opacity-50"
                 />
               </div>
             </div>
           )}
 
+          {uploadingImage && (
+            <p className="text-xs text-amber-lantern">
+              {cloudEmail ? "Uploading proof image to cloud..." : "Compressing proof image..."}
+            </p>
+          )}
+
           {proofImageDataUrl && (
-            <div className="overflow-clip rounded-xl border border-white/10 bg-[#110e0c] p-2">
-              <img
-                src={proofImageDataUrl}
-                alt="Proof preview"
-                className="max-h-36 w-full rounded-lg object-cover"
-              />
+            <div className="space-y-2 overflow-clip rounded-xl border border-white/10 bg-[#110e0c] p-2.5">
+              {previewSrc ? (
+                <img
+                  src={previewSrc}
+                  alt="Proof preview"
+                  className="max-h-36 w-full rounded-lg object-cover"
+                />
+              ) : (
+                <div className="flex items-center gap-2 px-1 py-1 text-xs text-parchment/90">
+                  <ImagePlus className="h-3.5 w-3.5 shrink-0 text-amber-lantern" />
+                  <span className="truncate">
+                    Cloud proof attached ({proofImageDataUrl.split("/").pop() ?? proofImageDataUrl})
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleRemoveImage}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-ash transition-colors hover:border-crimson/40 hover:text-[#ff9b87]"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Remove image
+                </button>
+              </div>
             </div>
           )}
 

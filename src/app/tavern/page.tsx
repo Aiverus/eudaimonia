@@ -231,6 +231,9 @@ function TodayContent() {
   const todaysLog = state.dailyLogs.find((l) => l.dayKey === todayKey);
   const isOathSworn = state.oathSwornDayKey === todayKey;
   const isInnRestToday = state.innRestScheduledForDayKey === todayKey;
+  const hasScheduledRest = Boolean(
+    state.innRestScheduledForDayKey && state.innRestScheduledForDayKey >= todayKey
+  );
   const activeChapter = state.chapters.find((c) => c.index === state.activeChapterIndex);
 
   const activePunishment = state.activePunishmentQuestId
@@ -298,10 +301,15 @@ function TodayContent() {
   function handleAddSide(e: React.FormEvent) {
     e.preventDefault();
     if (!sideTitle.trim()) return;
+    const fallbackSkillId = sideSkillId || state?.skills[0]?.id;
+    if (!fallbackSkillId) {
+      showBanner("err", "No active skill available.");
+      return;
+    }
     createSideQuest({
       title: sideTitle.trim(),
       description: "",
-      skillId: sideSkillId || state!.skills[0].id,
+      skillId: fallbackSkillId,
       difficulty: sideDiff,
     });
     setSideTitle("");
@@ -336,7 +344,10 @@ function TodayContent() {
       | { title: string; description: string; skillId?: string }
       | undefined;
 
-    try {
+    const missedList = todaysDailies.filter((q) => q.status !== "completed");
+    const needsPunishment = !isInnRestToday && missedList.length > 0 && !state.punishmentLocked;
+
+    const verdictPromise = (async (): Promise<string | undefined> => {
       const verdictRes = await fetch("/api/ai/campfire-verdict", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -356,40 +367,49 @@ function TodayContent() {
               : 0,
         }),
       });
-      if (verdictRes.ok) {
-        const data = await verdictRes.json();
-        aiVerdict = data.verdictNote;
-      }
+      if (!verdictRes.ok) return undefined;
+      const data = await verdictRes.json();
+      return typeof data?.verdictNote === "string" ? data.verdictNote : undefined;
+    })();
 
-      const missedList = todaysDailies.filter((q) => q.status !== "completed");
-      if (!isInnRestToday && missedList.length > 0 && !state.punishmentLocked) {
-        const primaryMissed = missedList[0];
-        const missedSkill =
-          state.skills.find((s) => s.id === primaryMissed.skillId) ?? state.skills[0];
-        const punRes = await fetch("/api/ai/generate-punishment", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            missedQuestTitles: missedList.map((q) => q.title),
-            missedSkillName: missedSkill?.name ?? "Core Skill",
-            missedSkillId: missedSkill?.id ?? primaryMissed.skillId,
-            vision5Yr: state.vision5Yr,
-            comfortBoundaries: state.comfortBoundaries,
-          }),
-        });
-        if (punRes.ok) {
+    const punishmentPromise = needsPunishment
+      ? (async (): Promise<{ title: string; description: string; skillId?: string } | undefined> => {
+          const primaryMissed = missedList[0];
+          const missedSkill =
+            state.skills.find((s) => s.id === primaryMissed.skillId) ?? state.skills[0];
+          const punRes = await fetch("/api/ai/generate-punishment", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              missedQuestTitles: missedList.map((q) => q.title),
+              missedSkillName: missedSkill?.name ?? "Core Skill",
+              missedSkillId: missedSkill?.id ?? primaryMissed.skillId,
+              vision5Yr: state.vision5Yr,
+              comfortBoundaries: state.comfortBoundaries,
+            }),
+          });
+          if (!punRes.ok) return undefined;
           const pData = await punRes.json();
-          if (pData.punishment?.title) {
-            aiPunishment = {
+          if (pData?.punishment?.title) {
+            return {
               title: pData.punishment.title,
               description: pData.punishment.description,
               skillId: missedSkill?.id,
             };
           }
-        }
-      }
-    } catch {
-      // Deterministic fallback runs seamlessly
+          return undefined;
+        })()
+      : Promise.resolve(undefined);
+
+    const [verdictSettled, punishmentSettled] = await Promise.allSettled([
+      verdictPromise,
+      punishmentPromise,
+    ]);
+    if (verdictSettled.status === "fulfilled") {
+      aiVerdict = verdictSettled.value;
+    }
+    if (punishmentSettled.status === "fulfilled") {
+      aiPunishment = punishmentSettled.value;
     }
 
     const result = settleEveningCampfire(
@@ -472,9 +492,9 @@ function TodayContent() {
       {isDayClosed && (
         <TavernCard
           variant={
+            verdictSummary?.punishmentTriggered ||
             todaysLog?.status === "missed" ||
-            todaysLog?.status === "partial" ||
-            verdictSummary?.punishmentTriggered
+            todaysLog?.status === "partial"
               ? "crimson"
               : "amber"
           }
@@ -482,15 +502,27 @@ function TodayContent() {
         >
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
             <div>
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-lantern">
+              <div
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider ${
+                  verdictSummary?.punishmentTriggered || todaysLog?.status === "missed"
+                    ? "text-[#ff9b87]"
+                    : "text-amber-lantern"
+                }`}
+              >
                 <Lock className="h-3.5 w-3.5" />
                 Day Closed • {todayKey}
               </div>
               <h2 className="font-display mt-1 text-xl font-semibold text-parchment">
                 {todaysLog?.status === "inn_rest"
                   ? "Rest Shield honored — ledger sealed"
+                  : verdictSummary?.punishmentTriggered
+                  ? "Accountability trial assigned — ledger sealed"
                   : todaysLog?.status === "disciplined"
                   ? "Strong day — streak extended"
+                  : todaysLog?.status === "partial"
+                  ? "Partial day — ledger sealed"
+                  : todaysLog?.status === "missed"
+                  ? "Missed day — streak reset"
                   : "Ledger sealed for today"}
               </h2>
               <p className="mt-1 text-xs text-ash">
@@ -541,7 +573,9 @@ function TodayContent() {
               </span>
             )}
             <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-parchment">
-              {todaysLog?.completedCount ?? completedCount}/{todaysDailies.length} quests
+              {todaysLog?.completedCount ?? completedCount}/
+              {todaysLog ? todaysLog.completedCount + todaysLog.missedCount : todaysDailies.length}{" "}
+              quests
             </span>
             {todaysLog && (
               <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-ash">
@@ -599,7 +633,10 @@ function TodayContent() {
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-amber-lantern px-3 py-1.5 text-xs font-semibold text-[#14100b] transition-opacity hover:opacity-90"
                   >
-                    Apply Light Mode
+                    Apply{" "}
+                    {CAPACITY_MODES.find((m) => m.mode === topRecalibration.recommendedMode)
+                      ?.label ?? topRecalibration.recommendedMode}{" "}
+                    Mode
                   </button>
                   <Link
                     href="/tree#reality-calibration"
@@ -938,6 +975,8 @@ function TodayContent() {
         <TavernCard variant="surface">
           <button
             type="button"
+            aria-expanded={showCheckIn}
+            aria-controls="evening-checkin-form"
             onClick={() => setShowCheckIn((v) => !v)}
             className="flex w-full items-center justify-between p-5 text-left transition-colors hover:bg-white/[0.02]"
           >
@@ -963,10 +1002,25 @@ function TodayContent() {
 
           {showCheckIn && (
             <form
+              id="evening-checkin-form"
               onSubmit={handleEveningClose}
               className="space-y-4 border-t border-white/[0.07] p-5"
             >
-              {!isInnRestToday && missedCount > 0 && (
+              {!isInnRestToday && todaysDailies.length === 0 ? (
+                <div className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-ash">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ash" />
+                  <span>
+                    No daily quests scheduled for today. Closing will seal your reflection cleanly.
+                  </span>
+                </div>
+              ) : !isInnRestToday && missedCount === 0 ? (
+                <div className="flex items-start gap-2 rounded-xl border border-verdant/35 bg-verdant/10 p-3 text-xs text-[#a4e2ae]">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-verdant" />
+                  <span>
+                    All daily quests complete — closing today will extend your disciplined streak.
+                  </span>
+                </div>
+              ) : !isInnRestToday && missedCount > 0 ? (
                 <div className="flex items-start gap-2 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-xs text-[#ffb09e]">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
@@ -974,16 +1028,26 @@ function TodayContent() {
                     today now will assign an accountability trial until cleared.
                   </span>
                 </div>
-              )}
+              ) : null}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-ash">
-                    One win today
-                  </label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="tavern-win-note"
+                      className="block text-xs font-medium text-ash"
+                    >
+                      One win today
+                    </label>
+                    <span className="font-mono-num text-[11px] text-ash">
+                      {winNote.length}/600
+                    </span>
+                  </div>
                   <textarea
+                    id="tavern-win-note"
                     rows={2}
                     required
+                    maxLength={600}
                     value={winNote}
                     onChange={(e) => setWinNote(e.target.value)}
                     placeholder="What went well?"
@@ -991,12 +1055,22 @@ function TodayContent() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-ash">
-                    Main obstacle or trigger
-                  </label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="tavern-obstacle-note"
+                      className="block text-xs font-medium text-ash"
+                    >
+                      Main obstacle or trigger
+                    </label>
+                    <span className="font-mono-num text-[11px] text-ash">
+                      {obstacleNote.length}/600
+                    </span>
+                  </div>
                   <textarea
+                    id="tavern-obstacle-note"
                     rows={2}
                     required
+                    maxLength={600}
                     value={obstacleNote}
                     onChange={(e) => setObstacleNote(e.target.value)}
                     placeholder="What slowed you down? (Used for pattern detection)"
@@ -1044,6 +1118,8 @@ function TodayContent() {
         <TavernCard variant="surface">
           <button
             type="button"
+            aria-expanded={showMilestonesDrawer}
+            aria-controls="milestones-drawer"
             onClick={() => setShowMilestonesDrawer((v) => !v)}
             className="flex w-full items-center justify-between px-5 py-3.5 text-left text-xs font-medium text-ash transition-colors hover:text-parchment"
           >
@@ -1064,7 +1140,10 @@ function TodayContent() {
           </button>
 
           {showMilestonesDrawer && (
-            <div className="grid gap-3 border-t border-white/[0.07] p-5 sm:grid-cols-2">
+            <div
+              id="milestones-drawer"
+              className="grid gap-3 border-t border-white/[0.07] p-5 sm:grid-cols-2"
+            >
               {activeBosses.map((boss) => {
                 const done = boss.status === "completed";
                 const bossCriteria = getBossCriteriaStatus(state, boss);
@@ -1185,6 +1264,8 @@ function TodayContent() {
         <TavernCard variant="surface">
           <button
             type="button"
+            aria-expanded={showSideDrawer}
+            aria-controls="side-quests-drawer"
             onClick={() => setShowSideDrawer((v) => !v)}
             className="flex w-full items-center justify-between px-5 py-3.5 text-left text-xs font-medium text-ash transition-colors hover:text-parchment"
           >
@@ -1199,92 +1280,98 @@ function TodayContent() {
             )}
           </button>
 
-          {showSideDrawer && (
-            <div className="space-y-3 border-t border-white/[0.07] p-5">
-              <form onSubmit={handleAddSide} className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="text"
-                  required
-                  value={sideTitle}
-                  onChange={(e) => setSideTitle(e.target.value)}
-                  placeholder="Add an optional bonus task..."
-                  className="flex-1 rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
-                />
-                <select
-                  value={sideSkillId || state.skills[0]?.id}
-                  onChange={(e) => setSideSkillId(e.target.value)}
-                  className="rounded-xl border border-white/10 bg-[#110e0c] px-3 py-2 text-xs text-parchment"
-                >
-                  {state.skills.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={sideDiff}
-                  onChange={(e) => setSideDiff(e.target.value as "easy" | "medium" | "hard")}
-                  className="rounded-xl border border-white/10 bg-[#110e0c] px-3 py-2 text-xs text-parchment"
-                >
-                  <option value="easy">+25 XP</option>
-                  <option value="medium">+45 XP</option>
-                  <option value="hard">+75 XP</option>
-                </select>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-medium text-parchment hover:bg-white/[0.14]"
-                >
-                  Add
-                </button>
-              </form>
+          <div
+            id="side-quests-drawer"
+            className={`space-y-3 border-t border-white/[0.07] p-5 ${
+              showSideDrawer ? "" : "hidden"
+            }`.trim()}
+          >
+            <form onSubmit={handleAddSide} className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                required
+                aria-label="Extra task title"
+                value={sideTitle}
+                onChange={(e) => setSideTitle(e.target.value)}
+                placeholder="Add an optional bonus task..."
+                className="flex-1 rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+              />
+              <select
+                aria-label="Extra task skill"
+                value={sideSkillId || state.skills[0]?.id}
+                onChange={(e) => setSideSkillId(e.target.value)}
+                className="rounded-xl border border-white/10 bg-[#110e0c] px-3 py-2 text-xs text-parchment"
+              >
+                {state.skills.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Extra task difficulty"
+                value={sideDiff}
+                onChange={(e) => setSideDiff(e.target.value as "easy" | "medium" | "hard")}
+                className="rounded-xl border border-white/10 bg-[#110e0c] px-3 py-2 text-xs text-parchment"
+              >
+                <option value="easy">+25 XP</option>
+                <option value="medium">+45 XP</option>
+                <option value="hard">+75 XP</option>
+              </select>
+              <button
+                type="submit"
+                className="rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-medium text-parchment hover:bg-white/[0.14]"
+              >
+                Add
+              </button>
+            </form>
 
-              {sideQuests.map((q) => {
-                const done = q.status === "completed";
-                const isSideFocused = !done && activeTimerQuestId === q.id;
-                return (
-                  <div
-                    key={q.id}
-                    data-quest-card={q.id}
-                    ref={(el) => {
-                      if (el) {
-                        questCardRefs.current.set(q.id, el);
-                      } else {
-                        questCardRefs.current.delete(q.id);
-                      }
-                    }}
-                    className={`eu-card-elevate relative flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs ${
-                      isSideFocused ? "eu-card-active" : ""
-                    }`.trim()}
-                  >
-                    <span className={done ? "text-ash line-through" : "text-parchment"}>
-                      {q.title}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <QuestFocusTimer
-                        quest={q}
-                        estimatedMinutes={q.estimatedMinutes}
-                        disabled={done}
-                        onTimerComplete={handleTimerComplete}
-                        onBeforeStatusChange={handleBeforeTimerStatusChange}
-                        onActiveQuestChange={handleActiveQuestChange}
-                      />
-                      {done ? (
-                        <CheckCircle2 className="h-4 w-4 text-verdant" />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setActiveProofQuest(q)}
-                          className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-parchment hover:border-amber-lantern"
-                        >
-                          Done (+{q.xpReward})
-                        </button>
-                      )}
-                    </div>
+            {sideQuests.map((q) => {
+              const done = q.status === "completed";
+              const isSideFocused = !done && activeTimerQuestId === q.id;
+              return (
+                <div
+                  key={q.id}
+                  data-quest-card={q.id}
+                  ref={(el) => {
+                    if (el) {
+                      questCardRefs.current.set(q.id, el);
+                    } else {
+                      questCardRefs.current.delete(q.id);
+                    }
+                  }}
+                  className={`eu-card-elevate relative flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs ${
+                    isSideFocused ? "eu-card-active" : ""
+                  }`.trim()}
+                >
+                  <span className={done ? "text-ash line-through" : "text-parchment"}>
+                    {q.title}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <QuestFocusTimer
+                      quest={q}
+                      estimatedMinutes={q.estimatedMinutes}
+                      disabled={done}
+                      onTimerComplete={handleTimerComplete}
+                      onBeforeStatusChange={handleBeforeTimerStatusChange}
+                      onActiveQuestChange={handleActiveQuestChange}
+                    />
+                    {done ? (
+                      <CheckCircle2 className="h-4 w-4 text-verdant" />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setActiveProofQuest(q)}
+                        className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-parchment hover:border-amber-lantern"
+                      >
+                        Done (+{q.xpReward})
+                      </button>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </div>
+              );
+            })}
+          </div>
         </TavernCard>
       </div>
 
@@ -1338,11 +1425,21 @@ function TodayContent() {
                   {state.disciplinedDaysTowardsToken} / {DAYS_PER_INN_REST_TOKEN} days
                 </span>
               </div>
+              {hasScheduledRest && state.innRestScheduledForDayKey && (
+                <div className="mt-1.5 flex justify-between">
+                  <span className="text-ash">Shielded Date</span>
+                  <span className="font-mono-num font-medium text-verdant">
+                    {state.innRestScheduledForDayKey}
+                  </span>
+                </div>
+              )}
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                disabled={state.innRestTokens <= 0 || isInnRestToday || isDayClosed}
+                disabled={
+                  state.innRestTokens <= 0 || isInnRestToday || isDayClosed || hasScheduledRest
+                }
                 onClick={() => handleScheduleRest(todayKey)}
                 className="rounded-xl border border-white/12 bg-white/[0.03] px-3 py-2.5 text-xs font-medium text-parchment hover:border-amber-lantern disabled:opacity-40"
               >
@@ -1350,7 +1447,7 @@ function TodayContent() {
               </button>
               <button
                 type="button"
-                disabled={state.innRestTokens <= 0}
+                disabled={state.innRestTokens <= 0 || hasScheduledRest}
                 onClick={() => handleScheduleRest(addDaysToDayKey(todayKey, 1))}
                 className="rounded-xl border border-white/12 bg-white/[0.03] px-3 py-2.5 text-xs font-medium text-parchment hover:border-amber-lantern disabled:opacity-40"
               >

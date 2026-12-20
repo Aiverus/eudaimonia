@@ -300,9 +300,21 @@ export function FutureProjectionFlow({
           comfortBoundaries: boundaries,
         }),
       });
+      if (!res.ok) {
+        let message = `Could not build your 5-year path (HTTP ${res.status}).`;
+        try {
+          const errData = await res.json();
+          if (errData && typeof errData.error === "string" && errData.error.trim()) {
+            message = errData.error;
+          }
+        } catch {
+          // Handle non-JSON error responses cleanly
+        }
+        throw new Error(message);
+      }
       const data = await res.json();
-      if (!res.ok || !data.build) {
-        throw new Error(data.error || "Could not build your 5-year path.");
+      if (!data?.build) {
+        throw new Error(data?.error || "Could not build your 5-year path.");
       }
       setForged(data.build);
       setProviderUsed(data.provider || "fallback");
@@ -573,6 +585,7 @@ export function FutureProjectionFlow({
               <div className="rounded-xl border border-white/8 bg-[#120f0d]">
                 <button
                   type="button"
+                  aria-expanded={showCustomEditor}
                   onClick={() => {
                     if (!showCustomEditor && !isCustomVision) {
                       setCustomVision(composedVision);
@@ -593,7 +606,11 @@ export function FutureProjectionFlow({
                 </button>
                 {showCustomEditor && (
                   <div className="border-t border-white/8 px-4 py-3.5">
+                    <label htmlFor="eudaimonia-custom-vision" className="sr-only">
+                      Custom 5-year vision
+                    </label>
                     <textarea
+                      id="eudaimonia-custom-vision"
                       rows={3}
                       maxLength={1200}
                       value={isCustomVision ? customVision : composedVision}
@@ -772,10 +789,14 @@ export function FutureProjectionFlow({
                 {/* Optional Constraint / Peak Window & 90-Day Target */}
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-[11px] text-ash">
+                    <label
+                      htmlFor="eudaimonia-calibration-constraint"
+                      className="mb-1 block text-[11px] text-ash"
+                    >
                       Constraint or peak window (optional)
                     </label>
                     <input
+                      id="eudaimonia-calibration-constraint"
                       type="text"
                       maxLength={200}
                       value={calibrationConstraint}
@@ -785,10 +806,14 @@ export function FutureProjectionFlow({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] text-ash">
+                    <label
+                      htmlFor="eudaimonia-target-90"
+                      className="mb-1 block text-[11px] text-ash"
+                    >
                       90-day measurable target (optional)
                     </label>
                     <input
+                      id="eudaimonia-target-90"
                       type="text"
                       maxLength={200}
                       value={target90DayOutcome}
@@ -804,6 +829,7 @@ export function FutureProjectionFlow({
               <div className="rounded-xl border border-white/8 bg-[#120f0d]">
                 <button
                   type="button"
+                  aria-expanded={showBoundaries}
                   onClick={() => setShowBoundaries((v) => !v)}
                   className="flex w-full items-center justify-between px-4 py-3 text-xs text-ash hover:text-parchment"
                 >
@@ -844,7 +870,11 @@ export function FutureProjectionFlow({
                         </button>
                       ))}
                     </div>
+                    <label htmlFor="eudaimonia-boundaries-exclusions" className="sr-only">
+                      Physical or schedule exclusions
+                    </label>
                     <input
+                      id="eudaimonia-boundaries-exclusions"
                       type="text"
                       maxLength={300}
                       value={boundaries.exclusions}

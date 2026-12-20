@@ -69,6 +69,8 @@ function FiveYearPathContent() {
   const [showAttributes, setShowAttributes] = useState(false);
   const [showCalibration, setShowCalibration] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const savedNoticeTimerRef = useRef<number | null>(null);
+  const syncedStateIdRef = useRef<string | null>(null);
 
   const revealKey = state
     ? `${state.skills.length}-${state.chapters.length}`
@@ -87,16 +89,32 @@ function FiveYearPathContent() {
   const [draftTarget90, setDraftTarget90] = useState("");
 
   useEffect(() => {
-    if (!calibration) return;
+    if (!state || !calibration) return;
+    if (syncedStateIdRef.current === state.id) return;
+    syncedStateIdRef.current = state.id;
     setDraftWeekday(calibration.weekdayCapacityMinutes);
     setDraftWeekend(calibration.weekendCapacityMinutes);
     setDraftConstraints(calibration.constraints);
     setDraftTarget90(calibration.target90DayOutcome);
-  }, [calibration]);
+  }, [state, calibration]);
+
+  useEffect(() => {
+    return () => {
+      if (savedNoticeTimerRef.current !== null) {
+        window.clearTimeout(savedNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.hash === "#reality-calibration") {
       setShowCalibration(true);
+      const rafId = window.requestAnimationFrame(() => {
+        document
+          .getElementById("reality-calibration")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      return () => window.cancelAnimationFrame(rafId);
     }
   }, []);
 
@@ -153,22 +171,42 @@ function FiveYearPathContent() {
 
   function flashSaved() {
     setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 2200);
+    if (savedNoticeTimerRef.current !== null) {
+      window.clearTimeout(savedNoticeTimerRef.current);
+    }
+    savedNoticeTimerRef.current = window.setTimeout(() => {
+      setSavedNotice(false);
+      savedNoticeTimerRef.current = null;
+    }, 2200);
   }
 
   function applyQuickCalibration(patch: Partial<RealityCalibration>) {
     updateCalibration(patch);
+    if (patch.weekdayCapacityMinutes !== undefined) {
+      setDraftWeekday(patch.weekdayCapacityMinutes);
+    }
+    if (patch.weekendCapacityMinutes !== undefined) {
+      setDraftWeekend(patch.weekendCapacityMinutes);
+    }
     flashSaved();
   }
 
   function handleSaveCalibrationForm(e: React.FormEvent) {
     e.preventDefault();
+    const nextWeekday = Math.max(15, Math.min(240, Number(draftWeekday) || 90));
+    const nextWeekend = Math.max(15, Math.min(300, Number(draftWeekend) || 120));
+    const nextConstraints = draftConstraints.trim();
+    const nextTarget90 = draftTarget90.trim();
     updateCalibration({
-      weekdayCapacityMinutes: Math.max(15, Math.min(240, Number(draftWeekday) || 90)),
-      weekendCapacityMinutes: Math.max(15, Math.min(300, Number(draftWeekend) || 120)),
-      constraints: draftConstraints.trim(),
-      target90DayOutcome: draftTarget90.trim(),
+      weekdayCapacityMinutes: nextWeekday,
+      weekendCapacityMinutes: nextWeekend,
+      constraints: nextConstraints,
+      target90DayOutcome: nextTarget90,
     });
+    setDraftWeekday(nextWeekday);
+    setDraftWeekend(nextWeekend);
+    setDraftConstraints(nextConstraints);
+    setDraftTarget90(nextTarget90);
     flashSaved();
   }
 
@@ -259,7 +297,7 @@ function FiveYearPathContent() {
                     }`}
                   >
                     {activeBoss?.status === "completed"
-                      ? "4 / 4 met"
+                      ? `${activeBossCriteria.metCount} / ${activeBossCriteria.totalCount} met`
                       : `${activeBossCriteria.metCount} / ${activeBossCriteria.totalCount} criteria`}
                   </span>
                 )}
@@ -372,6 +410,7 @@ function FiveYearPathContent() {
       <TavernCard id="reality-calibration" variant="surface" className="overflow-x-clip">
         <button
           type="button"
+          aria-expanded={showCalibration}
           onClick={() => setShowCalibration((v) => !v)}
           className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-white/[0.02]"
         >
@@ -446,10 +485,14 @@ function FiveYearPathContent() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-ash">
+                  <label
+                    htmlFor="calibration-weekday"
+                    className="mb-1.5 block text-xs font-medium text-ash"
+                  >
                     Weekday (min)
                   </label>
                   <input
+                    id="calibration-weekday"
                     type="number"
                     min={15}
                     max={240}
@@ -460,10 +503,14 @@ function FiveYearPathContent() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-ash">
+                  <label
+                    htmlFor="calibration-weekend"
+                    className="mb-1.5 block text-xs font-medium text-ash"
+                  >
                     Weekend (min)
                   </label>
                   <input
+                    id="calibration-weekend"
                     type="number"
                     min={15}
                     max={300}
@@ -553,10 +600,14 @@ function FiveYearPathContent() {
             {/* Real-World Constraints & 90-Day Target */}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-ash">
+                <label
+                  htmlFor="calibration-constraints"
+                  className="mb-1.5 block text-xs font-medium text-ash"
+                >
                   Main Real-World Constraints
                 </label>
                 <input
+                  id="calibration-constraints"
                   type="text"
                   maxLength={240}
                   value={draftConstraints}
@@ -566,10 +617,14 @@ function FiveYearPathContent() {
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-ash">
+                <label
+                  htmlFor="calibration-target-90"
+                  className="mb-1.5 block text-xs font-medium text-ash"
+                >
                   90-Day Measurable Target
                 </label>
                 <input
+                  id="calibration-target-90"
                   type="text"
                   maxLength={240}
                   value={draftTarget90}
@@ -786,6 +841,7 @@ function FiveYearPathContent() {
       <TavernCard variant="surface">
         <button
           type="button"
+          aria-expanded={showAttributes}
           onClick={() => setShowAttributes((v) => !v)}
           className="flex w-full items-center justify-between px-5 py-3.5 text-left text-xs font-medium text-ash transition-colors hover:text-parchment"
         >

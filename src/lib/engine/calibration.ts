@@ -81,12 +81,71 @@ export function getTodayBudgetMinutes(
   return Math.max(15, Math.round(raw || DEFAULT_REALITY_CALIBRATION.dailyBudgetMinutes));
 }
 
+const DISTANCE_WORD_BEFORE_RE =
+  /\b(?:run|runs|running|sprint|sprints|sprinting|swim|swims|swimming|row|rows|rowing|dash|track|jog|jogging|freestyle|distance|x|\d+x)$/i;
+const DISTANCE_WORD_AFTER_RE =
+  /^(?:run|runs|running|sprint|sprints|sprinting|swim|swims|swimming|row|rows|rowing|dash|track|meter|meters|metre|metres|jog|jogging|lap|laps|freestyle|intervals?)\b/i;
+
+/**
+ * Parses a focus duration from a quest title (e.g., "60m", "35 min", "1h 30m", "1.5h").
+ * Defaults to 25 minutes when no explicit duration is present.
+ * Avoids false-matching distance meters like "800m", "400m sprint", or "run 100m".
+ */
+export function parseDurationMinutesFromTitle(title: string): {
+  minutes: number;
+  detected: boolean;
+} {
+  const clamp = (mins: number) => Math.max(1, Math.min(240, Math.round(mins)));
+
+  // 1. Match combined "1h 30m" / "2hr 15min"
+  const combined = title.match(
+    /\b(\d+)\s*(?:h|hr|hrs|hour|hours)\s*(\d+)\s*(?:m|min|mins|minute|minutes)\b/i
+  );
+  if (combined) {
+    const total = Number(combined[1]) * 60 + Number(combined[2]);
+    if (Number.isFinite(total) && total > 0) {
+      return { minutes: clamp(total), detected: true };
+    }
+  }
+
+  // 2. Match explicit minute units ("35 min", "25 minutes", "45 mins")
+  const explicitMins = title.match(/\b(\d+)\s*(?:min|mins|minute|minutes)\b/i);
+  if (explicitMins) {
+    const val = Number(explicitMins[1]);
+    if (Number.isFinite(val) && val > 0) {
+      return { minutes: clamp(val), detected: true };
+    }
+  }
+
+  // 3. Match short "Nm" (e.g., "60m", "35m"), rejecting meter distances (e.g., "800m", "400m sprint", "run 100m")
+  const shortMinsRegex = /\b(\d+)\s*m\b/gi;
+  let shortMatch: RegExpExecArray | null;
+  while ((shortMatch = shortMinsRegex.exec(title)) !== null) {
+    const val = Number(shortMatch[1]);
+    if (!Number.isFinite(val) || val <= 0 || val > 180) continue;
+    const before = title.slice(0, shortMatch.index).trim();
+    const after = title.slice(shortMatch.index + shortMatch[0].length).trim();
+    if (DISTANCE_WORD_BEFORE_RE.test(before) || DISTANCE_WORD_AFTER_RE.test(after)) {
+      continue;
+    }
+    return { minutes: clamp(val), detected: true };
+  }
+
+  // 4. Match hours "1h", "1.5h", "2 hours"
+  const hrsMatch = title.match(/\b(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/i);
+  if (hrsMatch) {
+    const val = Number(hrsMatch[1]) * 60;
+    if (Number.isFinite(val) && val > 0) {
+      return { minutes: clamp(val), detected: true };
+    }
+  }
+
+  return { minutes: 25, detected: false };
+}
+
 export function parseMinutesFromTitle(title: string): number | null {
-  const match = title.match(/\b(\d{1,3})\s*(?:m|min|mins|minute|minutes)\b/i);
-  if (!match) return null;
-  const parsed = Number(match[1]);
-  if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return parsed;
+  const parsed = parseDurationMinutesFromTitle(title);
+  return parsed.detected ? parsed.minutes : null;
 }
 
 export function estimateQuestMinutes(quest: Quest): number {
@@ -130,6 +189,28 @@ export function evaluateTimeBudget(
 
 function scaleMinutesByFactor(baseMinutes: number, multiplier: number): number {
   return Math.max(10, Math.round((baseMinutes * multiplier) / 5) * 5);
+}
+
+export function syncDurationInDescription(
+  description: string,
+  previousMinutes: number,
+  nextMinutes: number
+): string {
+  if (
+    !description ||
+    !Number.isFinite(previousMinutes) ||
+    !Number.isFinite(nextMinutes) ||
+    previousMinutes <= 0 ||
+    previousMinutes === nextMinutes
+  ) {
+    return description;
+  }
+  const escapedPrev = String(Math.round(previousMinutes));
+  const pattern = new RegExp(
+    `\\b${escapedPrev}(\\s*-\\s*(?:minute|min)|\\s+(?:minutes|minute|mins|min)|m)\\b`,
+    "gi"
+  );
+  return description.replace(pattern, `${Math.round(nextMinutes)}$1`);
 }
 
 function replaceLeadingDurationInTitle(title: string, minutes: number): string {
@@ -185,6 +266,7 @@ export function applyCapacityMode(
       baseEstimatedMinutes: baseMinutes,
       estimatedMinutes: nextMinutes,
       title: replaceLeadingDurationInTitle(q.title, nextMinutes),
+      description: syncDurationInDescription(q.description, currentMinutes, nextMinutes),
     };
   });
 
@@ -330,7 +412,7 @@ function isLowSignalFiller(rawText: string): boolean {
 
   const normalized = trimmed
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 

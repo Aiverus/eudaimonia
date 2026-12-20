@@ -26,21 +26,30 @@ export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
 }: {
   cells: HeatmapCell[];
 }) {
-  const [selected, setSelected] = useState<HeatmapCell | null>(
-    cells.find((c) => c.status !== "empty") ?? cells[cells.length - 1] ?? null
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(
+    () => (cells.find((c) => c.status !== "empty") ?? cells[cells.length - 1])?.dayKey ?? null
   );
+
+  const selected =
+    (selectedDayKey ? cells.find((c) => c.dayKey === selectedDayKey) : null) ??
+    cells.find((c) => c.status !== "empty") ??
+    cells[cells.length - 1] ??
+    null;
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-14 gap-1.5 sm:gap-2">
         {cells.map((cell) => {
           const isSelected = selected?.dayKey === cell.dayKey;
+          const cellLabel = `${cell.dayKey}: ${STATUS_LABEL[cell.status]}`;
           return (
             <button
               key={cell.dayKey}
               type="button"
-              onClick={() => setSelected(cell)}
-              title={`${cell.dayKey}: ${STATUS_LABEL[cell.status]}`}
+              onClick={() => setSelectedDayKey(cell.dayKey)}
+              aria-label={cellLabel}
+              aria-pressed={isSelected}
+              title={cellLabel}
               className={`aspect-square w-full rounded-[4px] border transition-transform duration-150 hover:scale-110 ${
                 CELL_STYLES[cell.status]
               } ${isSelected ? "ring-2 ring-parchment/80" : ""}`}

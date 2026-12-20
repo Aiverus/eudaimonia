@@ -1,4 +1,10 @@
+import { parseDurationMinutesFromTitle } from "@/lib/engine";
+
+export { parseDurationMinutesFromTitle };
+
 export type TimerStatus = "idle" | "running" | "paused" | "finished";
+
+const VALID_TIMER_STATUSES = new Set<TimerStatus>(["idle", "running", "paused", "finished"]);
 
 export interface TimerEntry {
   questId: string;
@@ -6,6 +12,7 @@ export interface TimerEntry {
   remainingMs: number;
   status: TimerStatus;
   endTime?: number;
+  customDuration?: boolean;
 }
 
 type TimerMap = Record<string, TimerEntry>;
@@ -13,40 +20,6 @@ type Listener = () => void;
 
 const STORAGE_KEY = "eudaimonia_focus_timers_v1";
 export const PRESET_MINUTES = [15, 25, 45, 60] as const;
-
-/**
- * Parses a focus duration from a quest title (e.g., "60m", "35 min", "1h 30m", "1.5h").
- * Defaults to 25 minutes when no explicit duration is present.
- */
-export function parseDurationMinutesFromTitle(title: string): {
-  minutes: number;
-  detected: boolean;
-} {
-  const clamp = (mins: number) => Math.max(1, Math.min(240, Math.round(mins)));
-
-  // Match combined "1h 30m" / "2hr 15min"
-  const combined = title.match(/\b(\d+)\s*(?:h|hr|hrs|hour|hours)\s*(\d+)\s*(?:m|min|mins|minute|minutes)\b/i);
-  if (combined) {
-    return {
-      minutes: clamp(Number(combined[1]) * 60 + Number(combined[2])),
-      detected: true,
-    };
-  }
-
-  // Match minutes "60m", "35 min", "25 minutes"
-  const minsMatch = title.match(/\b(\d+)\s*(?:m|min|mins|minute|minutes)\b/i);
-  if (minsMatch) {
-    return { minutes: clamp(Number(minsMatch[1])), detected: true };
-  }
-
-  // Match hours "1h", "1.5h", "2 hours"
-  const hrsMatch = title.match(/\b(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/i);
-  if (hrsMatch) {
-    return { minutes: clamp(Number(hrsMatch[1]) * 60), detected: true };
-  }
-
-  return { minutes: 25, detected: false };
-}
 
 export function formatMmSs(remainingMs: number): string {
   const totalSeconds = Math.ceil(Math.max(0, remainingMs) / 1000);
@@ -136,10 +109,50 @@ class FocusTimerStore {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
-      const parsed = JSON.parse(raw) as TimerMap;
-      if (parsed && typeof parsed === "object") {
-        this.map = parsed;
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        this.map = {};
+        return;
       }
+
+      const cleaned: TimerMap = {};
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+        const candidate = value as Record<string, unknown>;
+        const questId = candidate.questId;
+        const status = candidate.status;
+        const durationMs = candidate.durationMs;
+        const remainingMs = candidate.remainingMs;
+        const endTime = candidate.endTime;
+        const customDuration = candidate.customDuration;
+
+        if (typeof questId !== "string" || questId.length === 0) continue;
+        if (typeof status !== "string" || !VALID_TIMER_STATUSES.has(status as TimerStatus)) {
+          continue;
+        }
+        if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs <= 0) {
+          continue;
+        }
+        if (typeof remainingMs !== "number" || !Number.isFinite(remainingMs) || remainingMs < 0) {
+          continue;
+        }
+        if (endTime !== undefined && (typeof endTime !== "number" || !Number.isFinite(endTime))) {
+          continue;
+        }
+        if (customDuration !== undefined && typeof customDuration !== "boolean") {
+          continue;
+        }
+
+        cleaned[key] = {
+          questId,
+          durationMs,
+          remainingMs,
+          status: status as TimerStatus,
+          ...(endTime !== undefined ? { endTime } : {}),
+          ...(customDuration !== undefined ? { customDuration } : {}),
+        };
+      }
+      this.map = cleaned;
     } catch {
       this.map = {};
     }
@@ -179,14 +192,23 @@ class FocusTimerStore {
 
   getEntry(questId: string, defaultDurationMs: number): TimerEntry {
     this.hydrate();
-    return (
-      this.map[questId] ?? {
+    const existing = this.map[questId];
+    if (!existing) {
+      return {
         questId,
         durationMs: defaultDurationMs,
         remainingMs: defaultDurationMs,
         status: "idle",
-      }
-    );
+      };
+    }
+    if (existing.status === "idle" && !existing.customDuration) {
+      return {
+        ...existing,
+        durationMs: defaultDurationMs,
+        remainingMs: defaultDurationMs,
+      };
+    }
+    return existing;
   }
 
   setDuration(questId: string, durationMs: number): void {
@@ -198,6 +220,7 @@ class FocusTimerStore {
       durationMs,
       remainingMs: durationMs,
       status: "idle",
+      customDuration: true,
     };
     this.persist();
     this.emit([questId]);
@@ -222,7 +245,10 @@ class FocusTimerStore {
     }
 
     const existing = this.map[questId];
-    const durationMs = existing?.durationMs ?? defaultDurationMs;
+    const durationMs =
+      existing && (existing.customDuration || existing.status !== "idle")
+        ? existing.durationMs
+        : defaultDurationMs;
     const baseRemaining =
       existing && existing.status === "paused" && existing.remainingMs > 0
         ? existing.remainingMs
@@ -234,6 +260,7 @@ class FocusTimerStore {
       remainingMs: baseRemaining,
       status: "running",
       endTime: nowMs + baseRemaining,
+      ...(existing?.customDuration ? { customDuration: true } : {}),
     };
 
     this.persist();
@@ -257,13 +284,15 @@ class FocusTimerStore {
 
   reset(questId: string, defaultDurationMs: number): void {
     this.hydrate();
-    const durationMs = this.map[questId]?.durationMs ?? defaultDurationMs;
+    const existing = this.map[questId];
+    const durationMs = existing?.customDuration ? existing.durationMs : defaultDurationMs;
     this.map[questId] = {
       questId,
       durationMs,
       remainingMs: durationMs,
       status: "idle",
       endTime: undefined,
+      ...(existing?.customDuration ? { customDuration: true } : {}),
     };
     this.persist();
     this.emit([questId]);
@@ -283,9 +312,26 @@ class FocusTimerStore {
     this.emit([questId]);
   }
 
-  clearForTests(): void {
+  clearAll(): void {
+    const affected = new Set<string>([
+      ...Object.keys(this.map),
+      ...this.listeners.keys(),
+    ]);
     this.map = {};
     this.hydrated = true;
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    this.emit(affected);
+  }
+
+  clearForTests(hydrated: boolean = true): void {
+    this.map = {};
+    this.hydrated = hydrated;
   }
 }
 

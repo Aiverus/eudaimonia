@@ -89,7 +89,7 @@ export function applyDailyDecay(
     }
 
     const idleDays = daysBetweenDayKeys(skill.lastPracticedDate, judgedDayKey);
-    if (idleDays < skill.decayGraceDays) {
+    if (idleDays <= skill.decayGraceDays) {
       return skill;
     }
 
@@ -108,6 +108,7 @@ export function applyDailyDecay(
       if (nextLevel > 1) {
         nextLevel -= 1;
         nextXp = Math.round(xpToNextLevel(nextLevel) * 0.75);
+        actualLoss = skill.currentXp + (xpToNextLevel(nextLevel) - nextXp);
         deLeveled = true;
       } else {
         actualLoss = skill.currentXp;

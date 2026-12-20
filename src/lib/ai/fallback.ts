@@ -950,14 +950,22 @@ const DEFAULT_POLYMATH_BUILD: ForgedBuild = {
   },
 };
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesKeyword(haystack: string, keyword: string): boolean {
+  return new RegExp(`\\b${escapeRegExp(keyword)}\\b`, "i").test(haystack);
+}
+
 export function generateFallbackBuild(vision5Yr: string, currentBaseline: string): ForgedBuild {
-  const haystack = `${vision5Yr} ${currentBaseline}`.toLowerCase();
+  const haystack = `${vision5Yr} ${currentBaseline}`;
   let bestPreset: ArchetypePreset | null = null;
   let bestScore = 0;
 
   for (const preset of PRESETS) {
     const score = preset.keywords.reduce(
-      (acc, kw) => (haystack.includes(kw) ? acc + 1 : acc),
+      (acc, kw) => (matchesKeyword(haystack, kw) ? acc + 1 : acc),
       0
     );
     if (score > bestScore) {

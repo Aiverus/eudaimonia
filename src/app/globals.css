@@ -36,35 +36,37 @@ body {
 }
 
 /* Calm modern elevated card surfaces — clean hairlines, shallow zero-jank shadows */
-.calm-surface-panel {
-  position: relative;
-  background-color: var(--surface-panel);
-  border: 1px solid rgba(201, 162, 75, 0.14);
-}
+@layer components {
+  .calm-surface-panel {
+    position: relative;
+    background-color: var(--surface-panel);
+    border: 1px solid rgba(201, 162, 75, 0.14);
+  }
 
-.calm-elevated-panel {
-  position: relative;
-  background: linear-gradient(180deg, #1d1915 0%, #171411 100%);
-  border: 1px solid rgba(245, 239, 230, 0.1);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
-}
+  .calm-elevated-panel {
+    position: relative;
+    background: linear-gradient(180deg, #1d1915 0%, #171411 100%);
+    border: 1px solid rgba(245, 239, 230, 0.1);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  }
 
-.calm-amber-panel {
-  position: relative;
-  background:
-    radial-gradient(ellipse 80% 70% at 50% 0%, rgba(245, 166, 35, 0.11), transparent 70%),
-    #191511;
-  border: 1px solid rgba(245, 166, 35, 0.28);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
-}
+  .calm-amber-panel {
+    position: relative;
+    background:
+      radial-gradient(ellipse 80% 70% at 50% 0%, rgba(245, 166, 35, 0.11), transparent 70%),
+      #191511;
+    border: 1px solid rgba(245, 166, 35, 0.28);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  }
 
-.calm-crimson-panel {
-  position: relative;
-  background:
-    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(217, 91, 67, 0.14), transparent 70%),
-    #1c1311;
-  border: 1px solid rgba(217, 91, 67, 0.38);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  .calm-crimson-panel {
+    position: relative;
+    background:
+      radial-gradient(ellipse 80% 60% at 50% 0%, rgba(217, 91, 67, 0.14), transparent 70%),
+      #1c1311;
+    border: 1px solid rgba(217, 91, 67, 0.38);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  }
 }
 
 /* Hairline divider */

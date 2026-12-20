@@ -53,7 +53,9 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
 
   // Single passive scroll listener throttled via requestAnimationFrame
   useEffect(() => {
-    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let rafPending = false;
     let rafId = 0;
 
@@ -621,8 +623,8 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={scrollToVisionBuilder}
           tabIndex={showFloatingCta ? 0 : -1}
-          className={`pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#D6B26E]/45 bg-[#171411] px-5 py-2.5 text-xs font-semibold tracking-wide text-[#F5EFE6] shadow-[0_10px_22px_rgba(0,0,0,0.28)] transition-colors hover:bg-[#26201A] ${
-            showFloatingCta ? "" : "pointer-events-none"
+          className={`inline-flex items-center gap-2 rounded-full border border-[#D6B26E]/45 bg-[#171411] px-5 py-2.5 text-xs font-semibold tracking-wide text-[#F5EFE6] shadow-[0_10px_22px_rgba(0,0,0,0.28)] transition-colors hover:bg-[#26201A] ${
+            showFloatingCta ? "pointer-events-auto" : "pointer-events-none"
           }`}
         >
           <span>Build Your Path</span>
@@ -634,7 +636,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
       <section
         id="vision-builder"
         ref={visionBuilderRef}
-        className="relative scroll-mt-14 bg-[#0F0D0B] text-parchment"
+        className="relative scroll-mt-16 bg-[#0F0D0B] text-parchment"
       >
         {/* Subtle top hairline glow marking transition back into warm obsidian */}
         <div

@@ -187,11 +187,16 @@ export function completeQuest(
       error: `Cannot complete a future daily quest (${quest.dueDate}) before its scheduled date.`,
     };
   }
-  if (quest.type === "daily" && state.closedDayKey === todayKey) {
+  if (
+    quest.type === "daily" &&
+    (state.closedDayKey === todayKey ||
+      state.closedDayKey === state.currentDayKey ||
+      state.closedDayKey === quest.dueDate)
+  ) {
     return {
       state,
       events: [],
-      error: `Day ${todayKey} is already closed. Wait until local midnight to log tomorrow's quests.`,
+      error: `Day ${state.closedDayKey} is already closed. Wait until local midnight to log tomorrow's quests.`,
     };
   }
 
@@ -810,14 +815,16 @@ export function runMidnightJudgment(
   }
 
   const nextDayKey = addDaysToDayKey(judgedDayKey, 1);
-  const hasScheduledRest = state.innRestScheduledForDayKey === judgedDayKey;
-  const isInnRestDay = hasScheduledRest || Boolean(options.grace);
 
   const todaysDailies = state.quests.filter(
     (q) => q.type === "daily" && q.dueDate === judgedDayKey
   );
   const completedMandatory = todaysDailies.filter((q) => q.status === "completed");
   const missedMandatory = todaysDailies.filter((q) => q.status !== "completed");
+
+  const hasScheduledRest = state.innRestScheduledForDayKey === judgedDayKey;
+  const graceApplied = Boolean(options.grace) && missedMandatory.length > 0;
+  const isInnRestDay = hasScheduledRest || graceApplied;
 
   // XP comes from the event ledger so Boss/Weekly/Side/Punishment XP earned today is all counted
   // (those quests have due dates that don't match today's date).
@@ -971,7 +978,7 @@ export function runMidnightJudgment(
     status: dayStatus,
     winNote:
       reflection?.winNote?.trim() ||
-      (options.grace
+      (graceApplied
         ? "Day 1 grace - first day is penalty-free."
         : isInnRestDay
         ? "Rested at the Inn."
@@ -991,8 +998,9 @@ export function runMidnightJudgment(
   };
 
   const scheduledRestConsumed =
-    state.innRestScheduledForDayKey !== undefined &&
-    state.innRestScheduledForDayKey <= judgedDayKey;
+    hasScheduledRest ||
+    (state.innRestScheduledForDayKey !== undefined &&
+      state.innRestScheduledForDayKey < judgedDayKey);
 
   let finalState: CharacterState;
 
@@ -1071,9 +1079,225 @@ export function runMidnightJudgment(
 }
 
 /**
+ * Bulk-settles gaps exceeding `maxDays` (e.g. >120 days of absence) without allocating
+ * per-day quests or events, while still applying skill decay, resetting streak,
+ * rolling weekly quests, and advancing `currentDayKey` cleanly to `todayKey`.
+ */
+function bulkSettleOverdueGap(
+  state: CharacterState,
+  todayKey: string,
+  nowIso: string
+): { state: CharacterState; summaries: JudgmentSummary[] } {
+  let current = state;
+  const summaries: JudgmentSummary[] = [];
+
+  // If Day 1 is unclosed, judge Day 1 cleanly first (preserves Day 1 completion/grace semantics)
+  if (
+    current.currentDayKey === current.day1Snapshot.dayKey &&
+    current.closedDayKey !== current.currentDayKey &&
+    current.currentDayKey < todayKey
+  ) {
+    const day1Result = runMidnightJudgment(current, undefined, undefined, nowIso, {
+      grace: true,
+      advanceDay: true,
+      todayKey,
+    });
+    current = day1Result.state;
+    summaries.push(day1Result.summary);
+  }
+
+  if (current.currentDayKey >= todayKey) {
+    return { state: current, summaries };
+  }
+
+  const lastMissedDayKey = addDaysToDayKey(todayKey, -1);
+  const startDayKey =
+    current.closedDayKey === current.currentDayKey
+      ? addDaysToDayKey(current.currentDayKey, 1)
+      : current.currentDayKey;
+
+  const practiceableSkillIds = new Set<string>([
+    ...current.dailyTemplates
+      .filter((t) => t.chapterIndex <= current.activeChapterIndex)
+      .map((t) => t.skillId),
+    ...current.quests
+      .filter((q) => q.type === "weekly" && q.chapterIndex <= current.activeChapterIndex)
+      .map((q) => q.skillId),
+  ]);
+
+  // Fast-forward daily decay in-memory without generating hundreds of per-day ledger events
+  let simulatedSkills = current.skills;
+  let totalXpDecayed = 0;
+  const xpLostBySkill = new Map<string, number>();
+  const startLevelBySkill = new Map<string, number>(
+    current.skills.map((s) => [s.id, s.level])
+  );
+
+  const totalGapDays = Math.max(0, daysBetweenDayKeys(startDayKey, todayKey));
+  for (let offset = 0; offset < totalGapDays; offset += 1) {
+    const anyDecayable = simulatedSkills.some(
+      (s) =>
+        s.chapterIndex <= current.activeChapterIndex &&
+        practiceableSkillIds.has(s.id) &&
+        !(s.level === 1 && s.currentXp === 0)
+    );
+    if (!anyDecayable) break;
+
+    const simDayKey = addDaysToDayKey(startDayKey, offset);
+    const decay = applyDailyDecay(
+      simulatedSkills,
+      current.activeChapterIndex,
+      simDayKey,
+      nowIso,
+      practiceableSkillIds
+    );
+    simulatedSkills = decay.skills;
+    if (decay.totalXpDecayed > 0) {
+      totalXpDecayed += decay.totalXpDecayed;
+      for (const evt of decay.events) {
+        if (evt.type === "decay" && evt.skillId && typeof evt.xpDelta === "number") {
+          xpLostBySkill.set(
+            evt.skillId,
+            (xpLostBySkill.get(evt.skillId) ?? 0) + Math.abs(evt.xpDelta)
+          );
+        }
+      }
+    }
+  }
+
+  const newEvents: LedgerEvent[] = [];
+  const deLeveledSkills: string[] = [];
+  for (const skill of simulatedSkills) {
+    const lost = xpLostBySkill.get(skill.id) ?? 0;
+    if (lost > 0) {
+      newEvents.push({
+        id: `evt_dec_bulk_${skill.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: "decay",
+        dayKey: lastMissedDayKey,
+        timestamp: nowIso,
+        title: `${skill.name} decayed (-${lost} XP)`,
+        detail: `Extended absence (${totalGapDays} days) caused accumulated skill decay.`,
+        skillId: skill.id,
+        xpDelta: -lost,
+      });
+    }
+    const startLevel = startLevelBySkill.get(skill.id) ?? skill.level;
+    if (skill.level < startLevel) {
+      deLeveledSkills.push(skill.name);
+      newEvents.push({
+        id: `evt_dlvl_bulk_${skill.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: "de_level",
+        dayKey: lastMissedDayKey,
+        timestamp: nowIso,
+        title: `${skill.name} dropped to Level ${skill.level}`,
+        detail: `Extended absence caused ${skill.name} to lose ${startLevel - skill.level} level(s).`,
+        skillId: skill.id,
+        levelDelta: skill.level - startLevel,
+      });
+    }
+  }
+
+  // Seal unfinished past dailies as missed
+  let updatedQuests = current.quests.map((q) =>
+    q.type === "daily" &&
+    q.dueDate < todayKey &&
+    q.status !== "completed" &&
+    q.status !== "missed"
+      ? { ...q, status: "missed" as const }
+      : q
+  );
+
+  let punishmentLocked = current.punishmentLocked;
+  let activePunishmentQuestId = current.activePunishmentQuestId;
+  let punishmentTriggered = false;
+  let punishmentQuestTitle: string | undefined;
+
+  const activeTemplates = current.dailyTemplates.filter(
+    (t) => t.chapterIndex <= current.activeChapterIndex
+  );
+  if (!punishmentLocked && activeTemplates.length > 0) {
+    const primaryTpl = activeTemplates[0];
+    const missedSkill =
+      simulatedSkills.find((s) => s.id === primaryTpl.skillId) ?? simulatedSkills[0];
+    const punQuest = buildDefaultPunishmentQuest(
+      current.comfortBoundaries,
+      missedSkill?.name ?? "your core craft",
+      missedSkill?.id ?? primaryTpl.skillId,
+      lastMissedDayKey,
+      current.activeChapterIndex,
+      nowIso
+    );
+    updatedQuests = [punQuest, ...updatedQuests];
+    punishmentLocked = true;
+    activePunishmentQuestId = punQuest.id;
+    punishmentTriggered = true;
+    punishmentQuestTitle = punQuest.title;
+    newEvents.push({
+      id: `evt_pun_iss_${lastMissedDayKey}_${Date.now()}`,
+      type: "punishment_issued",
+      dayKey: lastMissedDayKey,
+      timestamp: nowIso,
+      title: `Punishment Lock: ${punQuest.title}`,
+      detail: `Returned after ${totalGapDays} overdue days. Main & Boss XP locked until trial is cleared.`,
+      skillId: punQuest.skillId,
+    });
+  }
+
+  updatedQuests = rollWeeklyQuests(updatedQuests, todayKey, nowIso);
+  updatedQuests = pruneStaleQuests(updatedQuests, todayKey);
+
+  const scheduledRestExpired =
+    current.innRestScheduledForDayKey !== undefined &&
+    current.innRestScheduledForDayKey < todayKey;
+
+  const nextStateBase: CharacterState = {
+    ...current,
+    currentDayKey: todayKey,
+    closedDayKey: undefined,
+    oathSwornDayKey: undefined,
+    innRestScheduledForDayKey: scheduledRestExpired
+      ? undefined
+      : current.innRestScheduledForDayKey,
+    disciplinedStreak: 0,
+    punishmentLocked,
+    activePunishmentQuestId,
+    skills: simulatedSkills,
+    quests: updatedQuests,
+    events: capEvents([...current.events, ...newEvents]),
+  };
+
+  const spawnedToday = spawnDailyQuestsForDay(nextStateBase, todayKey, nowIso);
+  const finalState: CharacterState = {
+    ...nextStateBase,
+    recentQuestIds: spawnedToday.recentQuestIds,
+    quests: [...spawnedToday.quests, ...nextStateBase.quests],
+  };
+
+  summaries.push({
+    judgedDayKey: lastMissedDayKey,
+    nextDayKey: todayKey,
+    dayStatus: "missed",
+    completedCount: 0,
+    missedCount: activeTemplates.length,
+    xpEarnedToday: 0,
+    xpDecayed: totalXpDecayed,
+    deLeveledSkills,
+    punishmentTriggered,
+    punishmentQuestTitle,
+    innRestProtected: false,
+    innRestEarned: false,
+    newStreak: 0,
+  });
+
+  return { state: finalState, summaries };
+}
+
+/**
  * Enforces the "strict midnight" rule even when the app was closed: every day older than
  * `todayKey` that was never closed is judged automatically (unfinished dailies = missed).
  * The first day is penalty-free so a late-evening signup isn't punished at midnight.
+ * Gaps exceeding `maxDays` (default 120) are bulk-settled cleanly so `currentDayKey`
+ * always reaches `todayKey` without allocating >120 days of per-day quests/events.
  */
 export function settleOverdueDays(
   state: CharacterState,
@@ -1081,6 +1305,14 @@ export function settleOverdueDays(
   nowIso: string = new Date().toISOString(),
   maxDays: number = 120
 ): { state: CharacterState; summaries: JudgmentSummary[] } {
+  if (state.currentDayKey >= todayKey) {
+    return { state, summaries: [] };
+  }
+
+  if (daysBetweenDayKeys(state.currentDayKey, todayKey) > maxDays) {
+    return bulkSettleOverdueGap(state, todayKey, nowIso);
+  }
+
   let current = state;
   const summaries: JudgmentSummary[] = [];
   let guard = 0;
@@ -1169,7 +1401,7 @@ export function reconcileToToday(
       current = { ...current, closedDayKey: undefined };
     }
 
-    if (current.closedDayKey !== todayKey) {
+    if (current.currentDayKey === todayKey && current.closedDayKey !== todayKey) {
       const spawned = spawnDailyQuestsForDay(current, todayKey, nowIso);
       if (spawned.quests.length > 0) {
         current = {

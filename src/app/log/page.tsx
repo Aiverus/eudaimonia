@@ -189,6 +189,7 @@ function InsightsContent() {
       <TavernCard variant="surface">
         <button
           type="button"
+          aria-expanded={showDeepAnalytics}
           onClick={() => setShowDeepAnalytics((v) => !v)}
           className="flex w-full items-center justify-between px-5 py-4 text-left text-xs font-medium text-ash transition-colors hover:text-parchment"
         >

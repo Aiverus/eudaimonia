@@ -74,9 +74,9 @@ function CampfireContent() {
   );
   const completedMandatory = todaysDailies.filter((q) => q.status === "completed");
   const missedMandatory = todaysDailies.filter((q) => q.status !== "completed");
-  const xpEarnedToday = state.quests
-    .filter((q) => q.status === "completed" && q.dueDate === todayKey)
-    .reduce((sum, q) => sum + q.xpReward, 0);
+  const xpEarnedToday = state.events
+    .filter((e) => e.type === "xp_gain" && e.dayKey === todayKey)
+    .reduce((sum, e) => sum + Math.max(0, e.xpDelta ?? 0), 0);
 
   const atRiskSkills = state.skills.filter(
     (s) =>
@@ -104,36 +104,39 @@ function CampfireContent() {
       | { title: string; description: string; skillId?: string }
       | undefined;
 
-    try {
-      const verdictRes = await fetch("/api/ai/campfire-verdict", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          archetypeClass: state.archetypeClass,
-          dayStatus: projectedStatus,
-          winNote: winNote.trim() || "Logged evening campfire.",
-          obstacleNote: obstacleNote.trim() || "None noted.",
-          disciplineRating,
-          completedCount: completedMandatory.length,
-          missedCount: isInnRestToday ? 0 : missedMandatory.length,
-          streak:
-            projectedStatus === "disciplined"
-              ? state.disciplinedStreak + 1
-              : projectedStatus === "inn_rest"
-              ? state.disciplinedStreak
-              : 0,
-        }),
-      });
-      if (verdictRes.ok) {
-        const data = await verdictRes.json();
-        aiVerdict = data.verdictNote;
-      }
+    const verdictPromise = fetch("/api/ai/campfire-verdict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        archetypeClass: state.archetypeClass,
+        dayStatus: projectedStatus,
+        winNote: winNote.trim() || "Logged evening campfire.",
+        obstacleNote: obstacleNote.trim() || "None noted.",
+        disciplineRating,
+        completedCount: completedMandatory.length,
+        missedCount: isInnRestToday ? 0 : missedMandatory.length,
+        streak:
+          projectedStatus === "disciplined"
+            ? state.disciplinedStreak + 1
+            : projectedStatus === "inn_rest"
+            ? state.disciplinedStreak
+            : 0,
+      }),
+    }).then(async (res) => {
+      if (!res.ok) return undefined;
+      const data = await res.json();
+      return typeof data.verdictNote === "string" ? data.verdictNote : undefined;
+    });
 
-      if (!isInnRestToday && missedMandatory.length > 0 && !state.punishmentLocked) {
-        const primaryMissed = missedMandatory[0];
-        const missedSkill =
-          state.skills.find((s) => s.id === primaryMissed.skillId) ?? state.skills[0];
-        const punRes = await fetch("/api/ai/generate-punishment", {
+    const shouldFetchPunishment =
+      !isInnRestToday && missedMandatory.length > 0 && !state.punishmentLocked;
+    const primaryMissed = missedMandatory[0];
+    const missedSkill = primaryMissed
+      ? state.skills.find((s) => s.id === primaryMissed.skillId) ?? state.skills[0]
+      : undefined;
+
+    const punishmentPromise = shouldFetchPunishment && primaryMissed
+      ? fetch("/api/ai/generate-punishment", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -143,20 +146,30 @@ function CampfireContent() {
             vision5Yr: state.vision5Yr,
             comfortBoundaries: state.comfortBoundaries,
           }),
-        });
-        if (punRes.ok) {
-          const pData = await punRes.json();
+        }).then(async (res) => {
+          if (!res.ok) return undefined;
+          const pData = await res.json();
           if (pData.punishment?.title) {
-            aiPunishment = {
+            return {
               title: pData.punishment.title,
               description: pData.punishment.description,
               skillId: missedSkill?.id,
             };
           }
-        }
-      }
-    } catch {
-      // Pure engine fallback handles smoothly
+          return undefined;
+        })
+      : Promise.resolve(undefined);
+
+    const [verdictResult, punishmentResult] = await Promise.allSettled([
+      verdictPromise,
+      punishmentPromise,
+    ]);
+
+    if (verdictResult.status === "fulfilled" && verdictResult.value) {
+      aiVerdict = verdictResult.value;
+    }
+    if (punishmentResult.status === "fulfilled" && punishmentResult.value) {
+      aiPunishment = punishmentResult.value;
     }
 
     const result = settleEveningCampfire(
@@ -190,7 +203,28 @@ function CampfireContent() {
   const sealedStreak = summary?.newStreak ?? state.disciplinedStreak;
   const sealedVerdict = verdictNote ?? todaysLog?.verdictNote ?? null;
   const sealedPunishmentTriggered =
-    summary?.punishmentTriggered ?? (sealedStatus === "partial" || sealedStatus === "missed");
+    summary?.punishmentTriggered ??
+    (Boolean(state.punishmentLocked) &&
+      (sealedStatus === "partial" || sealedStatus === "missed"));
+  const sealedCardVariant = sealedPunishmentTriggered
+    ? "crimson"
+    : sealedStatus === "partial" || sealedStatus === "missed"
+    ? "wood"
+    : "ember";
+  const sealedHeading =
+    summary?.innRestProtected || sealedStatus === "inn_rest"
+      ? "Inn Sanctuary Honored"
+      : sealedStatus === "disciplined"
+      ? "Oath Honored — Disciplined Day!"
+      : sealedPunishmentTriggered
+      ? sealedStatus === "partial"
+        ? "Partial Oath — Punishment Lock Issued"
+        : "Oath Broken — Punishment Lock Issued"
+      : sealedStatus === "partial"
+      ? "Partial Oath — Day Sealed"
+      : sealedStatus === "missed"
+      ? "Day Missed — Ledger Sealed"
+      : "Day Closed — Ledger Sealed";
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -215,10 +249,10 @@ function CampfireContent() {
       {/* Verdict Summary / Real-Time Day Closed View */}
       {summary || isDayClosed ? (
         <TavernCard
-          variant={sealedPunishmentTriggered ? "crimson" : "ember"}
+          variant={sealedCardVariant}
           rivets
           scrollTrim
-          className="is-day-closed p-6 sm:p-8"
+          className="p-6 sm:p-8"
         >
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
             <div>
@@ -227,11 +261,7 @@ function CampfireContent() {
                 Day Closed • {summary?.judgedDayKey ?? todayKey}
               </p>
               <h2 className="font-display mt-1 text-2xl text-parchment">
-                {summary?.innRestProtected || sealedStatus === "inn_rest"
-                  ? "Inn Sanctuary Honored"
-                  : sealedStatus === "disciplined"
-                  ? "Oath Honored — Disciplined Day!"
-                  : "Oath Broken — Punishment Lock Issued"}
+                {sealedHeading}
               </h2>
               <p className="mt-1 text-xs text-ash">
                 Today&apos;s check-in is sealed. Tomorrow&apos;s quests unlock automatically at
@@ -375,6 +405,14 @@ function CampfireContent() {
                   will break your streak and trigger a <strong>Punishment Quest Lock</strong>.
                 </div>
               </div>
+            ) : todaysDailies.length === 0 ? (
+              <div className="mt-4 flex items-center gap-2 rounded-lg border border-gold/30 bg-gold/10 p-3 text-xs text-parchment/85">
+                <Clock className="h-4 w-4 shrink-0 text-gold" />
+                <span>
+                  No mandatory daily quests are scheduled for today. Settling tonight closes
+                  today&apos;s ledger without extending your streak.
+                </span>
+              </div>
             ) : (
               <div className="mt-4 flex items-center gap-2 rounded-lg border border-verdant/40 bg-verdant/10 p-3 text-xs text-[#9ddba7]">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -390,12 +428,22 @@ function CampfireContent() {
             </p>
             <div className="mt-4 space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-gold/90">
-                  1. Win of the Day — What are you genuinely proud of?
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="campfire-win-note"
+                    className="block text-xs font-semibold uppercase tracking-wider text-gold/90"
+                  >
+                    1. Win of the Day — What are you genuinely proud of?
+                  </label>
+                  <span className="font-mono-num shrink-0 text-[11px] text-ash/70">
+                    {winNote.length}/600
+                  </span>
+                </div>
                 <textarea
+                  id="campfire-win-note"
                   rows={2}
                   required
+                  maxLength={600}
                   value={winNote}
                   onChange={(e) => {
                     setWinNote(e.target.value);
@@ -407,12 +455,22 @@ function CampfireContent() {
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-gold/90">
-                  2. Biggest Obstacle or Excuse — Where did friction hit?
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="campfire-obstacle-note"
+                    className="block text-xs font-semibold uppercase tracking-wider text-gold/90"
+                  >
+                    2. Biggest Obstacle or Excuse — Where did friction hit?
+                  </label>
+                  <span className="font-mono-num shrink-0 text-[11px] text-ash/70">
+                    {obstacleNote.length}/600
+                  </span>
+                </div>
                 <textarea
+                  id="campfire-obstacle-note"
                   rows={2}
                   required
+                  maxLength={600}
                   value={obstacleNote}
                   onChange={(e) => {
                     setObstacleNote(e.target.value);
