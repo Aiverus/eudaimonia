@@ -29,18 +29,34 @@ import {
 } from "@/lib/engine";
 import { LocalGuestAdapter } from "@/lib/storage/local-guest";
 import {
+  fetchSupabaseAuthSettings,
+  formatSupabaseAuthError,
   getSupabaseClient,
   isSupabaseConfigured,
+  isValidEmailAddress,
+  normalizeEmailInput,
+  parseAuthCallbackFromLocation,
+  parseOtpOrMagicLinkInput,
   SupabaseCloudAdapter,
 } from "@/lib/storage/supabase";
 import { buildSampleVeteranCharacter } from "@/lib/storage/bootstrap";
 import { focusTimerStore } from "@/lib/timer/focusTimer";
+
+export interface AuthActionResult {
+  ok: boolean;
+  message: string;
+  needsConfirmation?: boolean;
+}
 
 export interface GameContextValue {
   state: CharacterState | null;
   hydrated: boolean;
   cloudAvailable: boolean;
   cloudEmail: string | null;
+  googleOAuthEnabled: boolean | null;
+  justAuthenticatedFromCallback: boolean;
+  clearAuthCallbackFlag: () => void;
+  retryCloudSync: () => Promise<void>;
   storageError: string | null;
   clearStorageError: () => void;
   saveCharacter: (next: CharacterState) => void;
@@ -70,7 +86,12 @@ export interface GameContextValue {
     },
     punishmentOverride?: { title: string; description: string; skillId?: string }
   ) => { summary?: JudgmentSummary; error?: string };
-  sendMagicLink: (email: string) => Promise<{ ok: boolean; message: string }>;
+  sendMagicLink: (email: string) => Promise<AuthActionResult>;
+  verifyEmailOtp: (email: string, codeOrLink: string) => Promise<AuthActionResult>;
+  signInWithPassword: (email: string, password: string) => Promise<AuthActionResult>;
+  signUpWithPassword: (email: string, password: string) => Promise<AuthActionResult>;
+  updateAccountPassword: (newPassword: string) => Promise<AuthActionResult>;
+  signInWithGoogle: () => Promise<AuthActionResult>;
   signOutCloud: () => Promise<void>;
 }
 
@@ -80,6 +101,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<CharacterState | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [cloudEmail, setCloudEmail] = useState<string | null>(null);
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState<boolean | null>(
+    null
+  );
+  const [justAuthenticatedFromCallback, setJustAuthenticatedFromCallback] =
+    useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
 
   const guestAdapter = useMemo(() => new LocalGuestAdapter(), []);
@@ -93,6 +119,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   // Authoritative refs for active cloud identity so queued writes never leak across sign-out
   const activeEmailRef = useRef<string | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
+  const syncUserRef = useRef<
+    ((userId: string | null, email: string | null) => Promise<void>) | null
+  >(null);
 
   // Serializes cloud/local persistence & auth syncs in strict FIFO order
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -104,6 +133,26 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const clearStorageError = useCallback(() => {
     setStorageError(null);
   }, []);
+
+  const clearAuthCallbackFlag = useCallback(() => {
+    setJustAuthenticatedFromCallback(false);
+  }, []);
+
+  // Probe GoTrue auth settings once when Supabase is configured
+  useEffect(() => {
+    if (!cloudAvailable) {
+      setGoogleOAuthEnabled(false);
+      return;
+    }
+    let active = true;
+    void fetchSupabaseAuthSettings().then((settings) => {
+      if (!active || !settings) return;
+      setGoogleOAuthEnabled(settings.googleEnabled);
+    });
+    return () => {
+      active = false;
+    };
+  }, [cloudAvailable]);
 
   const persist = useCallback(
     (next: CharacterState) => {
@@ -150,7 +199,39 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   // Hydrate character state and reconcile cleanly to real-time local todayKey
   useEffect(() => {
     let active = true;
+    let cameFromCallback = false;
+
+    // Capture auth callback URL params BEFORE getSupabaseClient() consumes/clears them
+    if (typeof window !== "undefined") {
+      const callback = parseAuthCallbackFromLocation({
+        hash: window.location.hash,
+        search: window.location.search,
+        pathname: window.location.pathname,
+      });
+      if (callback.errorDescription) {
+        setStorageError(
+          formatSupabaseAuthError(callback.errorDescription, "verify_otp")
+        );
+        window.history.replaceState(null, "", window.location.pathname);
+      } else if (callback.hasAuthSessionCallback) {
+        cameFromCallback = true;
+      }
+    }
+
     const client = getSupabaseClient();
+
+    function finalizeCallbackIfAuthenticated(authenticatedUserId: string) {
+      if (!cameFromCallback || !authenticatedUserId) return;
+      cameFromCallback = false;
+      setJustAuthenticatedFromCallback(true);
+      if (typeof window !== "undefined" && window.location.hash) {
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search
+        );
+      }
+    }
 
     function applyReconcile(loaded: CharacterState): {
       state: CharacterState;
@@ -173,7 +254,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             if (!active || seq !== syncSeqRef.current) return;
 
             if (cloudResult.status === "error") {
-              // NEVER migrate local guest state on cloud error
+              // NEVER migrate local guest state on cloud error,
+              // but DO reflect the authenticated identity so the user isn't trapped in Guest Mode
+              activeUserIdRef.current = userId;
+              activeEmailRef.current = email;
+              setCloudEmail(email);
               setStorageError(cloudResult.error);
               if (!stateRef.current) {
                 const localRes = await guestAdapter.loadState();
@@ -202,6 +287,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                   }
                 }
               }
+              finalizeCallbackIfAuthenticated(userId);
               setHydrated(true);
               return;
             }
@@ -215,6 +301,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                 activeUserIdRef.current = userId;
                 activeEmailRef.current = email;
                 setCloudEmail(email);
+                finalizeCallbackIfAuthenticated(userId);
                 setHydrated(true);
                 return;
               }
@@ -247,6 +334,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                   );
                 }
               }
+              finalizeCallbackIfAuthenticated(userId);
               setHydrated(true);
               return;
             }
@@ -259,6 +347,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
             if (localRes.status === "error") {
               setStorageError(localRes.error);
+            } else {
+              setStorageError(null);
             }
 
             activeUserIdRef.current = userId;
@@ -311,6 +401,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               stateRef.current = null;
               setState(null);
             }
+            finalizeCallbackIfAuthenticated(userId);
             setHydrated(true);
             return;
           }
@@ -366,6 +457,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       return persistQueueRef.current;
     }
 
+    syncUserRef.current = syncUser;
+
     async function init() {
       if (client) {
         try {
@@ -397,6 +490,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         activeUserIdRef.current = null;
         activeEmailRef.current = null;
         setCloudEmail(null);
+        setJustAuthenticatedFromCallback(false);
         stateRef.current = null;
         setState(null);
         persistQueueRef.current = persistQueueRef.current
@@ -417,6 +511,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       active = false;
+      syncUserRef.current = null;
       sub?.data.subscription.unsubscribe();
     };
   }, [cloudAdapter, guestAdapter]);
@@ -633,7 +728,328 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [getReconciledCurrent, saveCharacter]
   );
 
-  const sendMagicLink = useCallback(async (email: string) => {
+  const retryCloudSync = useCallback(async () => {
+    const client = getSupabaseClient();
+    if (!client) {
+      setStorageError(
+        "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Cloud Sync."
+      );
+      return;
+    }
+    try {
+      const {
+        data: { user },
+        error,
+      } = await client.auth.getUser();
+      if (error) {
+        setStorageError(formatSupabaseAuthError(error));
+        return;
+      }
+      await syncUserRef.current?.(user?.id ?? null, user?.email ?? null);
+    } catch (err) {
+      setStorageError(formatSupabaseAuthError(err));
+    }
+  }, []);
+
+  const sendMagicLink = useCallback(
+    async (rawEmail: string): Promise<AuthActionResult> => {
+      const email = normalizeEmailInput(rawEmail);
+      if (!isValidEmailAddress(email)) {
+        return {
+          ok: false,
+          message: "Please enter a valid email address (for example, you@gmail.com).",
+        };
+      }
+      const client = getSupabaseClient();
+      if (!client) {
+        return {
+          ok: false,
+          message:
+            "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Cloud Sync.",
+        };
+      }
+      try {
+        const { error } = await client.auth.signInWithOtp({
+          email,
+          options: {
+            emailRedirectTo:
+              typeof window !== "undefined" ? window.location.origin : undefined,
+          },
+        });
+        if (error) {
+          return { ok: false, message: formatSupabaseAuthError(error, "otp") };
+        }
+        return {
+          ok: true,
+          message:
+            "Magic link sent! Open your Gmail inbox (and Spam/Promotions), or paste the 6-digit code or confirmation link below.",
+        };
+      } catch (err) {
+        return { ok: false, message: formatSupabaseAuthError(err, "otp") };
+      }
+    },
+    []
+  );
+
+  const verifyEmailOtp = useCallback(
+    async (rawEmail: string, rawCodeOrLink: string): Promise<AuthActionResult> => {
+      const parsed = parseOtpOrMagicLinkInput(rawCodeOrLink);
+      if (!parsed) {
+        return {
+          ok: false,
+          message:
+            "Enter a 6–10 character verification code or paste the full confirmation link from your email.",
+        };
+      }
+      const client = getSupabaseClient();
+      if (!client) {
+        return {
+          ok: false,
+          message:
+            "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Cloud Sync.",
+        };
+      }
+      try {
+        if (parsed.kind === "session_tokens") {
+          const { data, error } = await client.auth.setSession({
+            access_token: parsed.accessToken,
+            refresh_token: parsed.refreshToken,
+          });
+          if (error) {
+            return {
+              ok: false,
+              message: formatSupabaseAuthError(error, "verify_otp"),
+            };
+          }
+          if (data.user) {
+            await syncUserRef.current?.(data.user.id, data.user.email ?? null);
+          }
+          return { ok: true, message: "Signed in and synced!" };
+        }
+
+        if (parsed.kind === "token_hash") {
+          const { data, error } = await client.auth.verifyOtp({
+            token_hash: parsed.tokenHash,
+            type: parsed.otpType,
+          });
+          if (error) {
+            return {
+              ok: false,
+              message: formatSupabaseAuthError(error, "verify_otp"),
+            };
+          }
+          if (data.user) {
+            await syncUserRef.current?.(data.user.id, data.user.email ?? null);
+          }
+          return { ok: true, message: "Email verified and synced!" };
+        }
+
+        const email = normalizeEmailInput(rawEmail);
+        if (!isValidEmailAddress(email)) {
+          return {
+            ok: false,
+            message: "Enter the email address that received this code.",
+          };
+        }
+
+        let result = await client.auth.verifyOtp({
+          email,
+          token: parsed.token,
+          type: "email",
+        });
+
+        if (
+          result.error &&
+          /expired|invalid.*token|one-time token not found|token/i.test(
+            result.error.message
+          )
+        ) {
+          result = await client.auth.verifyOtp({
+            email,
+            token: parsed.token,
+            type: "signup",
+          });
+        }
+
+        if (result.error) {
+          return {
+            ok: false,
+            message: formatSupabaseAuthError(result.error, "verify_otp"),
+          };
+        }
+        if (result.data.user) {
+          await syncUserRef.current?.(
+            result.data.user.id,
+            result.data.user.email ?? email
+          );
+        }
+        return { ok: true, message: "Code verified and synced!" };
+      } catch (err) {
+        return {
+          ok: false,
+          message: formatSupabaseAuthError(err, "verify_otp"),
+        };
+      }
+    },
+    []
+  );
+
+  const signInWithPassword = useCallback(
+    async (rawEmail: string, password: string): Promise<AuthActionResult> => {
+      const email = normalizeEmailInput(rawEmail);
+      if (!isValidEmailAddress(email)) {
+        return {
+          ok: false,
+          message: "Please enter a valid email address (for example, you@gmail.com).",
+        };
+      }
+      if (!password) {
+        return { ok: false, message: "Please enter your password." };
+      }
+      const client = getSupabaseClient();
+      if (!client) {
+        return {
+          ok: false,
+          message:
+            "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Cloud Sync.",
+        };
+      }
+      try {
+        const { data, error } = await client.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (error) {
+          return {
+            ok: false,
+            message: formatSupabaseAuthError(error, "password_signin"),
+          };
+        }
+        if (data.user) {
+          await syncUserRef.current?.(data.user.id, data.user.email ?? email);
+        }
+        return { ok: true, message: "Signed in and synced!" };
+      } catch (err) {
+        return {
+          ok: false,
+          message: formatSupabaseAuthError(err, "password_signin"),
+        };
+      }
+    },
+    []
+  );
+
+  const signUpWithPassword = useCallback(
+    async (rawEmail: string, password: string): Promise<AuthActionResult> => {
+      const email = normalizeEmailInput(rawEmail);
+      if (!isValidEmailAddress(email)) {
+        return {
+          ok: false,
+          message: "Please enter a valid email address (for example, you@gmail.com).",
+        };
+      }
+      if (password.length < 6) {
+        return {
+          ok: false,
+          message: "Password must be at least 6 characters.",
+        };
+      }
+      const client = getSupabaseClient();
+      if (!client) {
+        return {
+          ok: false,
+          message:
+            "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Cloud Sync.",
+        };
+      }
+      try {
+        const { data, error } = await client.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo:
+              typeof window !== "undefined" ? window.location.origin : undefined,
+          },
+        });
+        if (error) {
+          return {
+            ok: false,
+            message: formatSupabaseAuthError(error, "password_signup"),
+          };
+        }
+        if (
+          data.user &&
+          Array.isArray(data.user.identities) &&
+          data.user.identities.length === 0
+        ) {
+          return {
+            ok: false,
+            message:
+              "An account with this email already exists. Switch to Sign In, or use Magic Link / Code if you signed up without a password.",
+          };
+        }
+        if (data.session && data.user) {
+          await syncUserRef.current?.(data.user.id, data.user.email ?? email);
+          return { ok: true, message: "Account created and synced!" };
+        }
+        return {
+          ok: true,
+          needsConfirmation: true,
+          message:
+            "Account created! Check your Gmail inbox (and Spam/Promotions) for the confirmation link or 6-digit code.",
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message: formatSupabaseAuthError(err, "password_signup"),
+        };
+      }
+    },
+    []
+  );
+
+  const updateAccountPassword = useCallback(
+    async (newPassword: string): Promise<AuthActionResult> => {
+      if (newPassword.length < 6) {
+        return {
+          ok: false,
+          message: "Password must be at least 6 characters.",
+        };
+      }
+      const client = getSupabaseClient();
+      if (!client) {
+        return {
+          ok: false,
+          message:
+            "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Cloud Sync.",
+        };
+      }
+      try {
+        const { error } = await client.auth.updateUser({
+          password: newPassword,
+        });
+        if (error) {
+          return {
+            ok: false,
+            message: formatSupabaseAuthError(error, "update_password"),
+          };
+        }
+        return {
+          ok: true,
+          message:
+            "Password updated! You can now sign in with Email + Password on any device.",
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message: formatSupabaseAuthError(err, "update_password"),
+        };
+      }
+    },
+    []
+  );
+
+  const signInWithGoogle = useCallback(async (): Promise<AuthActionResult> => {
     const client = getSupabaseClient();
     if (!client) {
       return {
@@ -642,18 +1058,32 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Cloud Sync.",
       };
     }
-    const { error } = await client.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo:
-          typeof window !== "undefined" ? `${window.location.origin}/tavern` : undefined,
-      },
-    });
-    if (error) return { ok: false, message: error.message };
-    return {
-      ok: true,
-      message: "Magic link sent! Open your inbox to sync your Guest progress to the cloud.",
-    };
+    try {
+      const settings = await fetchSupabaseAuthSettings();
+      if (settings) {
+        setGoogleOAuthEnabled(settings.googleEnabled);
+        if (!settings.googleEnabled) {
+          return {
+            ok: false,
+            message: formatSupabaseAuthError("provider is not enabled", "google"),
+          };
+        }
+      }
+      const { error } = await client.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo:
+            typeof window !== "undefined" ? window.location.origin : undefined,
+          queryParams: { prompt: "select_account" },
+        },
+      });
+      if (error) {
+        return { ok: false, message: formatSupabaseAuthError(error, "google") };
+      }
+      return { ok: true, message: "Redirecting to Google sign-in..." };
+    } catch (err) {
+      return { ok: false, message: formatSupabaseAuthError(err, "google") };
+    }
   }, []);
 
   const signOutCloud = useCallback(async () => {
@@ -662,6 +1092,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     activeEmailRef.current = null;
     activeUserIdRef.current = null;
     setCloudEmail(null);
+    setJustAuthenticatedFromCallback(false);
     setStorageError(null);
 
     const client = getSupabaseClient();
@@ -690,6 +1121,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       cloudAvailable,
       cloudEmail,
+      googleOAuthEnabled,
+      justAuthenticatedFromCallback,
+      clearAuthCallbackFlag,
+      retryCloudSync,
       storageError,
       clearStorageError,
       saveCharacter,
@@ -704,6 +1139,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       activateInnRest,
       settleEveningCampfire,
       sendMagicLink,
+      verifyEmailOtp,
+      signInWithPassword,
+      signUpWithPassword,
+      updateAccountPassword,
+      signInWithGoogle,
       signOutCloud,
     }),
     [
@@ -711,6 +1151,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       cloudAvailable,
       cloudEmail,
+      googleOAuthEnabled,
+      justAuthenticatedFromCallback,
+      clearAuthCallbackFlag,
+      retryCloudSync,
       storageError,
       clearStorageError,
       saveCharacter,
@@ -725,6 +1169,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       activateInnRest,
       settleEveningCampfire,
       sendMagicLink,
+      verifyEmailOtp,
+      signInWithPassword,
+      signUpWithPassword,
+      updateAccountPassword,
+      signInWithGoogle,
       signOutCloud,
     ]
   );

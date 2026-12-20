@@ -14,6 +14,9 @@ create table if not exists public.character_states (
 
 alter table public.character_states enable row level security;
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.character_states to authenticated;
+
 create policy "Users can read own character state"
   on public.character_states for select
   to authenticated

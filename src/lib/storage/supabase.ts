@@ -17,6 +17,229 @@ const ALLOWED_BOSS_PROOF_MIMES = new Set([
 
 let cachedClient: SupabaseClient | null = null;
 
+export interface SupabaseAuthSettings {
+  googleEnabled: boolean;
+  emailEnabled: boolean;
+  autoconfirm: boolean;
+}
+
+export type SupabaseAuthErrorContext =
+  | "otp"
+  | "password_signin"
+  | "password_signup"
+  | "verify_otp"
+  | "google"
+  | "update_password";
+
+export type ParsedOtpOrMagicLink =
+  | { kind: "code"; token: string }
+  | {
+      kind: "token_hash";
+      tokenHash: string;
+      otpType: "email" | "magiclink" | "signup" | "recovery";
+    }
+  | { kind: "session_tokens"; accessToken: string; refreshToken: string };
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const AUTH_SETTINGS_TIMEOUT_MS = 5000;
+const VALID_OTP_TYPES = new Set(["email", "magiclink", "signup", "recovery"]);
+
+let cachedAuthSettingsPromise: Promise<SupabaseAuthSettings | null> | null = null;
+
+export function normalizeEmailInput(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function isValidEmailAddress(email: string): boolean {
+  return EMAIL_PATTERN.test(normalizeEmailInput(email));
+}
+
+export function resetSupabaseAuthSettingsCacheForTests(): void {
+  cachedAuthSettingsPromise = null;
+}
+
+export async function fetchSupabaseAuthSettings(): Promise<SupabaseAuthSettings | null> {
+  const env = getSupabaseEnv();
+  if (!env) return null;
+
+  if (!cachedAuthSettingsPromise) {
+    const endpoint = `${env.url.replace(/\/+$/, "")}/auth/v1/settings`;
+    cachedAuthSettingsPromise = (async () => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => {
+        controller.abort();
+      }, AUTH_SETTINGS_TIMEOUT_MS);
+      try {
+        const res = await fetch(endpoint, {
+          headers: { apikey: env.anonKey },
+          signal: controller.signal,
+        });
+        if (!res.ok) return null;
+        const json = (await res.json()) as {
+          external?: { google?: unknown; email?: unknown };
+          mailer_autoconfirm?: unknown;
+        } | null;
+        return {
+          googleEnabled: Boolean(json?.external?.google),
+          emailEnabled: json?.external?.email !== false,
+          autoconfirm: Boolean(json?.mailer_autoconfirm),
+        };
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    })();
+  }
+
+  return cachedAuthSettingsPromise;
+}
+
+export function parseAuthCallbackFromLocation(loc: {
+  hash: string;
+  search: string;
+  pathname: string;
+}): { hasAuthSessionCallback: boolean; errorDescription: string | null } {
+  const rawHash = loc.hash.startsWith("#") ? loc.hash.slice(1) : loc.hash;
+  const rawSearch = loc.search.startsWith("?") ? loc.search.slice(1) : loc.search;
+  const hashParams = new URLSearchParams(rawHash);
+  const searchParams = new URLSearchParams(rawSearch);
+
+  const rawError =
+    hashParams.get("error_description") ??
+    searchParams.get("error_description") ??
+    hashParams.get("error") ??
+    searchParams.get("error");
+  if (rawError && rawError.trim()) {
+    return {
+      hasAuthSessionCallback: false,
+      errorDescription: rawError.trim(),
+    };
+  }
+
+  const hasAuthSessionCallback = Boolean(
+    hashParams.get("access_token") ||
+      searchParams.get("code") ||
+      searchParams.get("token_hash")
+  );
+  return { hasAuthSessionCallback, errorDescription: null };
+}
+
+export function parseOtpOrMagicLinkInput(
+  raw: string
+): ParsedOtpOrMagicLink | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(trimmed);
+    } catch {
+      return null;
+    }
+
+    const rawHash = parsedUrl.hash.startsWith("#")
+      ? parsedUrl.hash.slice(1)
+      : parsedUrl.hash;
+    const hashParams = new URLSearchParams(rawHash);
+    const accessToken = hashParams.get("access_token")?.trim();
+    const refreshToken = hashParams.get("refresh_token")?.trim();
+    if (accessToken && refreshToken) {
+      return { kind: "session_tokens", accessToken, refreshToken };
+    }
+
+    const tokenHash = (
+      parsedUrl.searchParams.get("token_hash") ??
+      parsedUrl.searchParams.get("token")
+    )?.trim();
+    if (tokenHash) {
+      const rawType = parsedUrl.searchParams.get("type")?.trim().toLowerCase();
+      const otpType =
+        rawType && VALID_OTP_TYPES.has(rawType)
+          ? (rawType as "email" | "magiclink" | "signup" | "recovery")
+          : "magiclink";
+      return { kind: "token_hash", tokenHash, otpType };
+    }
+
+    return null;
+  }
+
+  const cleaned = trimmed.replace(/[\s-]+/g, "");
+  if (/^[A-Za-z0-9]{6,10}$/.test(cleaned)) {
+    return { kind: "code", token: cleaned };
+  }
+  return null;
+}
+
+export function formatSupabaseAuthError(
+  err: unknown,
+  context?: SupabaseAuthErrorContext
+): string {
+  void context;
+  let message = "";
+  let code = "";
+  let status: number | undefined;
+
+  if (typeof err === "string") {
+    message = err.trim();
+  } else if (err && typeof err === "object") {
+    const rec = err as {
+      message?: unknown;
+      code?: unknown;
+      status?: unknown;
+      error_description?: unknown;
+      error?: unknown;
+    };
+    if (typeof rec.message === "string") {
+      message = rec.message.trim();
+    } else if (typeof rec.error_description === "string") {
+      message = rec.error_description.trim();
+    } else if (typeof rec.error === "string") {
+      message = rec.error.trim();
+    }
+    if (typeof rec.code === "string") {
+      code = rec.code.trim().toLowerCase();
+    }
+    if (typeof rec.status === "number") {
+      status = rec.status;
+    }
+  }
+
+  if (
+    code === "email_address_not_authorized" ||
+    /email address not authorized/i.test(message)
+  ) {
+    return "Supabase's built-in test mailer only sends emails to project team members. To allow any @gmail.com user, enable Google OAuth, turn off Confirm Email for testing, or add Custom SMTP in Supabase Auth.";
+  }
+
+  if (
+    code === "over_email_send_rate_limit" ||
+    /rate limit/i.test(message) ||
+    status === 429
+  ) {
+    return "Email rate limit reached on the built-in mailer. Wait a few minutes, or sign in with Email + Password or Google.";
+  }
+
+  if (/unsupported provider|provider is not enabled/i.test(message)) {
+    return "Google OAuth is not enabled in Supabase Dashboard yet (Authentication -> Sign In / Providers -> Google). Use your @gmail.com email with Password or Magic Link below.";
+  }
+
+  if (/invalid login credentials/i.test(message)) {
+    return "Incorrect email or password. If you first signed in via Magic Link, use the Magic Link / Code tab once and set a password in Account & Sync.";
+  }
+
+  if (/email not confirmed/i.test(message)) {
+    return "Your email is not confirmed yet. Check your Gmail inbox (and Spam/Promotions) for the link or 6-digit code.";
+  }
+
+  if (/expired|invalid.*token|one-time token not found/i.test(message)) {
+    return "That link or code expired (Gmail mobile preview can consume one-time links). Request a new one or paste the confirmation link / 6-digit code directly.";
+  }
+
+  return message || "Authentication failed. Please try again.";
+}
+
 function getSupabaseEnv(): { url: string; anonKey: string } | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? "";
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ?? "";
