@@ -110,7 +110,7 @@ function CampfireContent() {
       body: JSON.stringify({
         archetypeClass: state.archetypeClass,
         dayStatus: projectedStatus,
-        winNote: winNote.trim() || "Logged evening campfire.",
+        winNote: winNote.trim() || "Logged evening reflection.",
         obstacleNote: obstacleNote.trim() || "None noted.",
         disciplineRating,
         completedCount: completedMandatory.length,
@@ -174,7 +174,7 @@ function CampfireContent() {
 
     const result = settleEveningCampfire(
       {
-        winNote: winNote.trim() || (isInnRestToday ? "Rested at the Inn." : "Closed today's ledger."),
+        winNote: winNote.trim() || (isInnRestToday ? "Took a Planned Rest Day." : "Closed today's check-in."),
         obstacleNote: obstacleNote.trim() || "None noted.",
         disciplineRating,
         verdictNote: aiVerdict,
@@ -213,18 +213,18 @@ function CampfireContent() {
     : "ember";
   const sealedHeading =
     summary?.innRestProtected || sealedStatus === "inn_rest"
-      ? "Inn Sanctuary Honored"
+      ? "Planned Rest Day — Progress Protected"
       : sealedStatus === "disciplined"
-      ? "Oath Honored — Disciplined Day!"
+      ? "All Daily Quests Completed!"
       : sealedPunishmentTriggered
       ? sealedStatus === "partial"
-        ? "Partial Oath — Punishment Lock Issued"
-        : "Oath Broken — Punishment Lock Issued"
+        ? "Partial Day — Recovery Step Assigned"
+        : "Missed Day — Recovery Step Assigned"
       : sealedStatus === "partial"
-      ? "Partial Oath — Day Sealed"
+      ? "Partial Day — Check-In Saved"
       : sealedStatus === "missed"
-      ? "Day Missed — Ledger Sealed"
-      : "Day Closed — Ledger Sealed";
+      ? "Missed Day — Check-In Saved"
+      : "Day Closed — Check-In Saved";
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -232,13 +232,13 @@ function CampfireContent() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-mono-num text-[11px] uppercase tracking-[0.2em] text-amber-lantern">
-            5-Minute Evening Ritual • Day {todayKey}
+            5-Minute Evening Reflection • Day {todayKey}
           </p>
           <h1 className="font-display mt-1 text-2xl text-parchment sm:text-3xl">
             The Evening Campfire
           </h1>
           <p className="mt-1 text-xs text-ash">
-            Reflect honestly, close today&apos;s ledger, and receive your Midnight Judgment.
+            Reflect honestly on today, save your check-in to your Growth Log, and close out before midnight.
           </p>
         </div>
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-lantern/40 bg-amber-lantern/10 shadow-[0_0_25px_rgba(245,166,35,0.2)]">
@@ -264,7 +264,7 @@ function CampfireContent() {
                 {sealedHeading}
               </h2>
               <p className="mt-1 text-xs text-ash">
-                Today&apos;s check-in is sealed. Tomorrow&apos;s quests unlock automatically at
+                Today&apos;s check-in is saved. Tomorrow&apos;s quests unlock automatically at
                 local midnight.
               </p>
             </div>
@@ -288,7 +288,7 @@ function CampfireContent() {
 
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
-              <div className="text-[11px] text-ash">Quests Sealed</div>
+              <div className="text-[11px] text-ash">Quests Completed</div>
               <div className="font-mono-num mt-1 text-lg font-semibold text-parchment">
                 {sealedCompleted}/{sealedCompleted + sealedMissed}
               </div>
@@ -300,7 +300,7 @@ function CampfireContent() {
               </div>
             </div>
             <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
-              <div className="text-[11px] text-ash">XP Decayed</div>
+              <div className="text-[11px] text-ash">Consistency Drop</div>
               <div className="font-mono-num mt-1 text-lg font-semibold text-[#ff937d]">
                 -{sealedDecayed}
               </div>
@@ -317,7 +317,7 @@ function CampfireContent() {
             <div className="mt-4 flex items-center gap-2 rounded-lg border border-crimson/50 bg-crimson/15 p-3 text-xs text-[#ff9b87]">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
-                De-leveled due to neglect: <strong>{summary.deLeveledSkills.join(", ")}</strong>
+                Level dropped from missed practice: <strong>{summary.deLeveledSkills.join(", ")}</strong>
               </span>
             </div>
           )}
@@ -327,11 +327,11 @@ function CampfireContent() {
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#ff937d]" />
               <div>
                 <div className="font-semibold text-white">
-                  Punishment Lock Activated: {summary.punishmentQuestTitle}
+                  Recovery Step Assigned: {summary.punishmentQuestTitle}
                 </div>
                 <p className="mt-0.5 opacity-90">
-                  Main &amp; Boss Quest XP is locked until you complete this trial with proof on the
-                  Today board.
+                  Chapter Milestone and Weekly Challenge XP is paused until you complete this
+                  recovery step with proof on the Today board.
                 </p>
               </div>
             </div>
@@ -340,7 +340,7 @@ function CampfireContent() {
           {summary?.innRestEarned && (
             <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-lantern/45 bg-amber-lantern/15 p-3 text-xs text-amber-lantern">
               <Sparkles className="h-4 w-4 shrink-0" />
-              <span>10 disciplined days achieved! You earned +1 Inn Rest Token.</span>
+              <span>10 consistent days achieved! You earned +1 Planned Rest Day.</span>
             </div>
           )}
 
@@ -367,23 +367,23 @@ function CampfireContent() {
           {/* Step 1: Today's Tally */}
           <TavernCard variant="wood" className="p-5">
             <p className="font-mono-num text-[11px] uppercase tracking-widest text-gold">
-              Step 1 • Tonight&apos;s Ledger Preview
+              Step 1 • Today&apos;s Summary
             </p>
             <div className="mt-3 grid grid-cols-3 gap-3">
               <div className="rounded-lg border border-gold/20 bg-[#15110e] p-3">
-                <div className="text-[11px] text-ash">Mandatory Done</div>
+                <div className="text-[11px] text-ash">Daily Quests Done</div>
                 <div className="font-mono-num mt-1 text-lg font-semibold text-verdant">
                   {completedMandatory.length}/{todaysDailies.length}
                 </div>
               </div>
               <div className="rounded-lg border border-gold/20 bg-[#15110e] p-3">
-                <div className="text-[11px] text-ash">XP Claimed</div>
+                <div className="text-[11px] text-ash">XP Earned</div>
                 <div className="font-mono-num mt-1 text-lg font-semibold text-amber-lantern">
                   +{xpEarnedToday}
                 </div>
               </div>
               <div className="rounded-lg border border-gold/20 bg-[#15110e] p-3">
-                <div className="text-[11px] text-ash">Decay Risk</div>
+                <div className="text-[11px] text-ash">Needs Practice</div>
                 <div className="font-mono-num mt-1 text-lg font-semibold text-[#ff937d]">
                   {atRiskSkills.length} {atRiskSkills.length === 1 ? "skill" : "skills"}
                 </div>
@@ -393,30 +393,30 @@ function CampfireContent() {
             {isInnRestToday ? (
               <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-lantern/35 bg-amber-lantern/10 p-3 text-xs text-amber-lantern">
                 <Moon className="h-4 w-4 shrink-0" />
-                <span>Inn Rest Token protects tonight — zero decay and zero Punishment Lock.</span>
+                <span>Planned Rest Day protects tonight — zero skill decay and no recovery step.</span>
               </div>
             ) : missedMandatory.length > 0 ? (
               <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-crimson/45 bg-crimson/15 p-3 text-xs text-[#ffb09e]">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#ff937d]" />
                 <div>
-                  <strong>Warning:</strong> {missedMandatory.length} mandatory daily quest
-                  {missedMandatory.length === 1 ? " is" : "s are"} still uncompleted (
-                  {missedMandatory.map((q) => q.title).join(", ")}). Settling Midnight Judgment now
-                  will break your streak and trigger a <strong>Punishment Quest Lock</strong>.
+                  <strong>Heads up:</strong> {missedMandatory.length} daily quest
+                  {missedMandatory.length === 1 ? " is" : "s are"} still unfinished (
+                  {missedMandatory.map((q) => q.title).join(", ")}). Closing today now will reset
+                  your streak and assign a <strong>Missed-Day Recovery Step</strong> for tomorrow.
                 </div>
               </div>
             ) : todaysDailies.length === 0 ? (
               <div className="mt-4 flex items-center gap-2 rounded-lg border border-gold/30 bg-gold/10 p-3 text-xs text-parchment/85">
                 <Clock className="h-4 w-4 shrink-0 text-gold" />
                 <span>
-                  No mandatory daily quests are scheduled for today. Settling tonight closes
-                  today&apos;s ledger without extending your streak.
+                  No daily quests are scheduled for today. Closing tonight saves your reflection
+                  without changing your streak.
                 </span>
               </div>
             ) : (
               <div className="mt-4 flex items-center gap-2 rounded-lg border border-verdant/40 bg-verdant/10 p-3 text-xs text-[#9ddba7]">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span>All mandatory daily oaths completed! Settling tonight extends your streak.</span>
+                <span>All daily quests completed! Closing tonight extends your streak.</span>
               </div>
             )}
           </TavernCard>
@@ -424,7 +424,7 @@ function CampfireContent() {
           {/* Step 2: Fireside Reflection Prompts */}
           <TavernCard variant="scroll" rivets scrollTrim className="p-6">
             <p className="font-mono-num text-[11px] uppercase tracking-widest text-amber-lantern">
-              Step 2 • Fireside Reflection (Archived to Growth Log)
+              Step 2 • Daily Reflection (Saved to Growth Log)
             </p>
             <div className="mt-4 space-y-4">
               <div>
@@ -483,7 +483,7 @@ function CampfireContent() {
 
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-gold/90">
-                  3. Honest Discipline Rating ({disciplineRating}/5 Embers)
+                  3. Honest Focus &amp; Follow-Through ({disciplineRating}/5)
                 </label>
                 <div className="flex items-center gap-2">
                   {[1, 2, 3, 4, 5].map((rating) => (
@@ -516,8 +516,8 @@ function CampfireContent() {
 
             <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
               <p className="text-[11px] text-ash">
-                Settling seals {todayKey} permanently until local midnight, when tomorrow&apos;s
-                quests unlock automatically.
+                Closing saves {todayKey} until local midnight, when tomorrow&apos;s quests unlock
+                automatically.
               </p>
               <button
                 type="submit"

@@ -190,7 +190,7 @@ describe("generateFallbackBuild word boundaries", () => {
       "Build daily focus and fix every medium flaw before I start",
       "Consistent daily routine with zero distractions"
     );
-    expect(build.archetypeClass).toBe("Vanguard Polymath");
+    expect(build.archetypeClass).toBe("Balanced Builder");
     expect(ForgedBuildSchema.safeParse(build).success).toBe(true);
   });
 
@@ -199,21 +199,21 @@ describe("generateFallbackBuild word boundaries", () => {
       "Become an AI systems engineer shipping tools",
       "Learning CS fundamentals"
     );
-    expect(eng.archetypeClass).toBe("Arcane Engineer");
+    expect(eng.archetypeClass).toBe("Software & Systems Builder");
     expect(ForgedBuildSchema.safeParse(eng).success).toBe(true);
 
     const scholar = generateFallbackBuild(
       "Graduate from law school and enter med research",
       "Pre-med undergraduate"
     );
-    expect(scholar.archetypeClass).toBe("Iron Scholar");
+    expect(scholar.archetypeClass).toBe("Research & Study Focus");
     expect(ForgedBuildSchema.safeParse(scholar).success).toBe(true);
 
     const artisan = generateFallbackBuild(
       "Become an independent creative writer and designer",
       "Sketching every evening"
     );
-    expect(artisan.archetypeClass).toBe("Wandering Artisan");
+    expect(artisan.archetypeClass).toBe("Creative Maker");
     expect(ForgedBuildSchema.safeParse(artisan).success).toBe(true);
   });
 });

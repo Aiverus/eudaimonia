@@ -105,7 +105,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {confirmingReset ? (
               <div className="space-y-3 rounded-xl border border-crimson/35 bg-crimson/10 p-3.5">
                 <p className="text-xs leading-relaxed text-[#ffb09e]">
-                  Are you sure? This erases your character &amp; logs.
+                  Are you sure? This erases your current journey, skills, and logs.
                 </p>
                 <div className="flex items-center justify-end gap-2">
                   <button
@@ -323,7 +323,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="flex items-center gap-2 rounded-xl border border-crimson/40 bg-crimson/12 px-3 py-2 text-xs font-medium text-[#ff9b87]"
             >
               <Lock className="h-3.5 w-3.5 shrink-0" />
-              Accountability trial active
+              Recovery step active
             </Link>
           )}
 
@@ -372,7 +372,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="inline-flex items-center gap-1 rounded-full bg-crimson/20 px-2.5 py-1 text-[11px] font-medium text-[#ff9b87]"
             >
               <ShieldAlert className="h-3 w-3" />
-              Trial
+              Recovery
             </Link>
           )}
           <span className="font-mono-num inline-flex items-center gap-1 rounded-full bg-white/[0.05] px-2.5 py-1 text-xs text-parchment">

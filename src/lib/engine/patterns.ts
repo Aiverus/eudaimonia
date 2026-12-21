@@ -60,7 +60,7 @@ const TRIGGER_BUCKETS: TriggerBucket[] = [
     id: "schedule",
     label: "packed schedule & exams",
     keywords: ["exam", "midterm", "class", "lecture", "dinner", "roommate", "busy", "meeting", "deadline"],
-    adjustment: "Lock a non-negotiable 30-minute calendar block tomorrow morning — or schedule a Rest Shield in advance for exam days.",
+    adjustment: "Schedule a protected 30-minute morning block tomorrow — or use a Planned Rest Day in advance for exam days.",
   },
 ];
 
@@ -249,7 +249,7 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
         evidence: `Average self-rated discipline is ${avgDisciplineRating}/5 across ${logsAnalyzed} logged days (best streak: ${state.bestStreak}d).`,
         adjustment:
           overallPct >= 80
-            ? "Your base habit loop is solid — push toward your active Chapter Boss milestone this week."
+            ? "Your daily rhythm is solid — make steady progress toward your active 90-day Chapter Milestone this week."
             : "Focus on completing your single highest-leverage quest before noon tomorrow.",
         tone: overallPct >= 80 ? "positive" : "neutral",
       });

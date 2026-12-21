@@ -173,8 +173,8 @@ export function buildCharacterFromForge(
         type: "chapter_unlocked",
         dayKey: todayKey,
         timestamp: nowIso,
-        title: `Forged as ${params.forged.archetypeClass}`,
-        detail: `Chapter I "${chapters[0]?.title ?? "The Beginning"}" ignited. Day 1 Baseline locked.`,
+        title: `Started Journey: ${params.forged.archetypeClass}`,
+        detail: `Chapter 1 "${chapters[0]?.title ?? "Getting Started"}" unlocked. Day 1 baseline saved.`,
       },
     ],
     day1Snapshot,
@@ -200,10 +200,10 @@ export function buildSampleVeteranCharacter(): CharacterState {
   const baseline =
     "21-year-old CS junior struggling with late-night scrolling and inconsistent workouts.";
   const oath =
-    "No zero days. Ship code before checking feeds and never hide from the midnight ledger.";
+    "No zero days. Make real progress before checking feeds and finish each evening check-in honestly.";
   const forged = generateFallbackBuild(vision, baseline);
   const base = buildCharacterFromForge({
-    displayName: "Aurelius",
+    displayName: "Alex",
     vision5Yr: vision,
     currentBaseline: baseline,
     day1Oath: oath,
@@ -305,7 +305,7 @@ export function buildSampleVeteranCharacter(): CharacterState {
       status: "disciplined",
       xpEarned: 135,
       xpDecayed: 0,
-      win: "Swore Day 1 oath and finished first 60m phone-free coding block.",
+      win: "Started my Day 1 journey and finished my first 60m phone-free coding block.",
       obstacle: "Urge to check phone at minute 20.",
       rating: 4,
     },
@@ -324,7 +324,7 @@ export function buildSampleVeteranCharacter(): CharacterState {
       xpEarned: 180,
       xpDecayed: 0,
       win: "Built auth flow + hit leg day.",
-      obstacle: "Late dinner delayed campfire.",
+      obstacle: "Late dinner delayed evening check-in.",
       rating: 5,
     },
     {
@@ -368,7 +368,7 @@ export function buildSampleVeteranCharacter(): CharacterState {
       status: "disciplined",
       xpEarned: 175,
       xpDecayed: 0,
-      win: "Cleared 60m Iron Focus Punishment Trial and unlocked Boss path!",
+      win: "Completed 60m Uninterrupted Focus Recovery Step and unlocked Chapter Milestone!",
       obstacle: "Felt resistance at first, then momentum hit.",
       rating: 5,
     },
@@ -377,7 +377,7 @@ export function buildSampleVeteranCharacter(): CharacterState {
       status: "inn_rest",
       xpEarned: 0,
       xpDecayed: 0,
-      win: "Used Inn Rest Token ahead of midterm exam.",
+      win: "Used a Planned Rest Day ahead of midterm exam.",
       obstacle: "Heavy midterm exam day.",
       rating: 4,
     },
@@ -423,7 +423,7 @@ export function buildSampleVeteranCharacter(): CharacterState {
       xpEarned: 165,
       xpDecayed: 0,
       win: "Shipped clean UI prototype and drafted capstone docs.",
-      obstacle: "Almost forgot evening campfire.",
+      obstacle: "Almost forgot evening check-in.",
       rating: 5,
     },
   ];
@@ -451,8 +451,8 @@ export function buildSampleVeteranCharacter(): CharacterState {
       type: "decay",
       dayKey: addDaysToDayKey(today, -8),
       timestamp: `${addDaysToDayKey(today, -8)}T23:59:00.000Z`,
-      title: "Iron Stamina decayed (-25 XP)",
-      detail: "Missed conditioning quests after late-night drift.",
+      title: "Physical Stamina slipped (-25 XP)",
+      detail: "Skipped workout quests after a couple of late nights.",
       skillId: base.skills[2]?.id,
       xpDelta: -25,
     },
@@ -461,8 +461,8 @@ export function buildSampleVeteranCharacter(): CharacterState {
       type: "punishment_issued",
       dayKey: addDaysToDayKey(today, -8),
       timestamp: `${addDaysToDayKey(today, -8)}T23:59:10.000Z`,
-      title: "Punishment Lock: The 60-Minute Iron Focus Trial",
-      detail: "Missed 2 mandatory daily quests. Boss progression locked.",
+      title: "Recovery Step Assigned: 60m Uninterrupted Focus Session",
+      detail: "Missed 2 daily quests. Milestone claims paused until completed.",
       skillId: base.skills[0]?.id,
     },
     {
@@ -470,8 +470,8 @@ export function buildSampleVeteranCharacter(): CharacterState {
       type: "punishment_cleared",
       dayKey: addDaysToDayKey(today, -7),
       timestamp: `${addDaysToDayKey(today, -7)}T20:15:00.000Z`,
-      title: "Punishment Trial Cleared: The 60-Minute Iron Focus Trial",
-      detail: "Completed 60m phone-free deep block and lifted progression lock.",
+      title: "Recovery Step Completed: 60m Uninterrupted Focus Session",
+      detail: "Completed 60m phone-free focus session and unlocked Chapter Milestones.",
       skillId: base.skills[0]?.id,
       xpDelta: 40,
     },

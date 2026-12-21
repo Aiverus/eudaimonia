@@ -93,9 +93,9 @@ const LIFE_PATHS: LifePathOption[] = [
   },
   {
     id: "creative-artisan",
-    label: "Creative Artisan",
-    tagline: "Distinctive body of work & disciplined studio craft",
-    identityPhrase: "a disciplined creative artisan known for original, enduring work",
+    label: "Creative Maker",
+    tagline: "Original creative work & a steady daily routine",
+    identityPhrase: "a consistent creative maker known for original, finished work",
     defaultFriction: "Overthinking instead of shipping",
     icon: Palette,
     goals: [
@@ -109,9 +109,9 @@ const LIFE_PATHS: LifePathOption[] = [
   },
   {
     id: "iron-athlete",
-    label: "Iron Athlete",
-    tagline: "Relentless physical conditioning & unshakeable daily routine",
-    identityPhrase: "a resilient athlete with peak conditioning and unshakeable discipline",
+    label: "Dedicated Athlete",
+    tagline: "Strong physical conditioning & steady daily habits",
+    identityPhrase: "a resilient athlete with strong conditioning and consistent daily habits",
     defaultFriction: "Inconsistent routine",
     icon: Dumbbell,
     goals: [
@@ -125,9 +125,9 @@ const LIFE_PATHS: LifePathOption[] = [
   },
   {
     id: "balanced-polymath",
-    label: "Balanced Polymath",
-    tagline: "Strong mind, fit body, meaningful work & calm evenings",
-    identityPhrase: "a grounded polymath compounding career, health, and meaningful relationships",
+    label: "Balanced Builder",
+    tagline: "Sharp mind, healthy body, meaningful work & calm evenings",
+    identityPhrase: "a well-rounded builder growing my career, health, and relationships",
     defaultFriction: "Inconsistent routine",
     icon: Compass,
     goals: [
@@ -259,7 +259,7 @@ export function FutureProjectionFlow({
   function handleStep1Next() {
     setError(null);
     if (!displayName.trim()) {
-      setError("Enter your first name or callsign.");
+      setError("Enter your name.");
       return;
     }
     if (!selectedPath) {
@@ -410,7 +410,7 @@ export function FutureProjectionFlow({
                   htmlFor="eudaimonia-first-name"
                   className="mb-1.5 block text-xs font-medium text-ash"
                 >
-                  Your first name
+                  Your name
                 </label>
                 <input
                   id="eudaimonia-first-name"
@@ -833,7 +833,7 @@ export function FutureProjectionFlow({
                   onClick={() => setShowBoundaries((v) => !v)}
                   className="flex w-full items-center justify-between px-4 py-3 text-xs text-ash hover:text-parchment"
                 >
-                  <span>Accountability trial settings (optional)</span>
+                  <span>Missed-day recovery settings (optional)</span>
                   {showBoundaries ? (
                     <ChevronUp className="h-4 w-4" />
                   ) : (
@@ -843,8 +843,8 @@ export function FutureProjectionFlow({
                 {showBoundaries && (
                   <div className="space-y-3 border-t border-white/8 px-4 py-3.5">
                     <p className="text-[11px] text-ash">
-                      If you miss mandatory quests at midnight, Eudaimonia locks major milestone
-                      progress until you clear one safe comfort-zone trial.
+                      If you miss daily quests before midnight, Eudaimonia pauses chapter milestone
+                      claims until you complete one practical recovery step.
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {(["focus", "physical", "social"] as const).map((cat) => (

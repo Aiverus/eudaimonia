@@ -282,7 +282,7 @@ function FiveYearPathContent() {
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-amber-lantern/90">
                 <Crown className="h-3.5 w-3.5" />
-                2. Active 90-Day Chapter Boss (Ch.{state.activeChapterIndex})
+                2. Active 90-Day Chapter Milestone (Ch.{state.activeChapterIndex})
               </span>
               <div className="flex items-center gap-1.5">
                 <span className="rounded-full border border-amber-lantern/30 bg-amber-lantern/10 px-2 py-0.5 text-[10px] font-medium text-amber-lantern">
@@ -322,7 +322,7 @@ function FiveYearPathContent() {
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-gold">
                 <Sparkles className="h-3.5 w-3.5" />
-                3. Active Weekly Sprint
+                3. Active Weekly Challenge
               </span>
               {activeWeekly && activeWeeklyPrereq ? (
                 <span
@@ -341,7 +341,7 @@ function FiveYearPathContent() {
               )}
             </div>
             <div className="mt-1 text-sm font-medium text-parchment">
-              {activeWeekly?.title ?? "Log consistent daily reps to unlock next weekly sprint"}
+              {activeWeekly?.title ?? "Complete consistent daily quests to unlock your next weekly challenge"}
             </div>
             {activeWeekly?.description && (
               <p className="mt-0.5 text-xs text-ash">{activeWeekly.description}</p>
@@ -718,7 +718,7 @@ function FiveYearPathContent() {
                         {atRisk && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-crimson/15 px-2 py-0.5 text-[10px] font-medium text-[#ff9b87]">
                             <AlertTriangle className="h-2.5 w-2.5" />
-                            {status === "decaying" ? "Decaying" : "Rusty"}
+                            {status === "decaying" ? "Losing XP" : "Needs Practice"}
                           </span>
                         )}
                         {!unlocked && (

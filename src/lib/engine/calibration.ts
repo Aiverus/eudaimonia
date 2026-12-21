@@ -492,7 +492,7 @@ export function validateWeeklyProof(
     return {
       valid: false,
       error:
-        "Weekly Stretch requires a concrete proof summary (at least 15 non-filler characters).",
+        "Weekly Challenge requires a concrete proof summary (at least 15 non-filler characters).",
     };
   }
 
@@ -501,7 +501,7 @@ export function validateWeeklyProof(
   if (!prereq.met && (overrideText.length < 15 || isLowSignalFiller(overrideText))) {
     return {
       valid: false,
-      error: `Weekly Stretch prerequisite not met (${prereq.completedCount}/${prereq.requiredCount} related dailies in the last 7 days). Log more dailies or provide a 15+ char override justification.`,
+      error: `Weekly Challenge prerequisite not met (${prereq.completedCount}/${prereq.requiredCount} related dailies in the last 7 days). Log more dailies or provide a 15+ char override justification.`,
     };
   }
 
@@ -514,7 +514,7 @@ export function validateWeeklyProof(
     return {
       valid: false,
       error:
-        "Weekly Stretch requires a measurable outcome or number (e.g., 'Published 1,200-word writeup with 4 peer replies').",
+        "Weekly Challenge requires a measurable outcome or number (e.g., 'Published 1,200-word writeup with 4 peer replies').",
     };
   }
 
@@ -583,7 +583,7 @@ export function getBossCriteriaStatus(
     },
     {
       id: "prerequisites",
-      label: "Milestone prerequisites met (5+ disciplined days or 3+ chapter quests)",
+      label: "Milestone prerequisites met (5+ consistent days or 3+ chapter quests)",
       met: hasPrerequisites,
     },
   ];

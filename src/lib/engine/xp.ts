@@ -26,7 +26,7 @@ export const ATTRIBUTE_META: Record<
     label: "Willpower",
     short: "WIL",
     color: "#E06D32",
-    description: "Grit, oath-keeping, resisting comfort, and enduring trials.",
+    description: "Focus, follow-through, resisting distractions, and staying consistent.",
   },
   charisma: {
     label: "Charisma",

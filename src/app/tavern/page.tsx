@@ -319,11 +319,11 @@ function TodayContent() {
   function handleScheduleRest(targetDayKey: string) {
     const res = activateInnRest(targetDayKey);
     if (!res.ok) {
-      showBanner("err", res.error || "Could not schedule Rest Shield.");
+      showBanner("err", res.error || "Could not schedule Planned Rest Day.");
       return;
     }
     setShowInnModal(false);
-    showBanner("ok", `Rest Shield active for ${targetDayKey}. Decay & penalties paused.`);
+    showBanner("ok", `Planned Rest Day scheduled for ${targetDayKey}. Skill decay & penalties paused.`);
   }
 
   async function handleEveningClose(e: React.FormEvent) {
@@ -514,16 +514,16 @@ function TodayContent() {
               </div>
               <h2 className="font-display mt-1 text-xl font-semibold text-parchment">
                 {todaysLog?.status === "inn_rest"
-                  ? "Rest Shield honored — ledger sealed"
+                  ? "Planned Rest Day — streak protected"
                   : verdictSummary?.punishmentTriggered
-                  ? "Accountability trial assigned — ledger sealed"
+                  ? "Recovery step assigned for tomorrow"
                   : todaysLog?.status === "disciplined"
-                  ? "Strong day — streak extended"
+                  ? "All quests completed — streak extended"
                   : todaysLog?.status === "partial"
-                  ? "Partial day — ledger sealed"
+                  ? "Partial day — check-in saved"
                   : todaysLog?.status === "missed"
                   ? "Missed day — streak reset"
-                  : "Ledger sealed for today"}
+                  : "Today's check-in saved"}
               </h2>
               <p className="mt-1 text-xs text-ash">
                 Today&apos;s check-in is locked. Tomorrow&apos;s quests unlock automatically at
@@ -667,7 +667,7 @@ function TodayContent() {
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#ff9b87]">
                 <Lock className="h-3.5 w-3.5" />
-                Accountability Trial Active
+                Missed-Day Recovery Step
               </div>
               <h2 className="font-display text-lg font-semibold text-parchment">
                 {activePunishment.title}
@@ -682,7 +682,7 @@ function TodayContent() {
               className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#d95b43] px-4 py-2.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
             >
               <ShieldAlert className="h-4 w-4" />
-              Complete Trial
+              Complete Recovery Step
             </button>
           </div>
         </TavernCard>
@@ -693,8 +693,8 @@ function TodayContent() {
         <TavernCard variant="amber" className="flex items-center gap-3 p-4 text-xs">
           <Moon className="h-4 w-4 shrink-0 text-amber-lantern" />
           <span className="text-parchment/90">
-            <strong>Rest Shield active today</strong> ({todayKey}) — skill decay and midnight
-            penalties are paused.
+            <strong>Planned Rest Day active today</strong> ({todayKey}) — skill decay and
+            missed-day penalties are paused.
           </span>
         </TavernCard>
       )}
@@ -725,8 +725,8 @@ function TodayContent() {
             </div>
             <p className="mt-0.5 text-xs text-ash">
               {isDayClosed
-                ? "Today's quests are sealed. Rest up until midnight rolls over."
-                : "Tap any quest to log concrete proof and compound your skills."}
+                ? "Today's quests are saved. Rest up until midnight rolls over."
+                : "Tap any quest to log concrete proof and earn XP toward your skills."}
             </p>
           </div>
 
@@ -938,7 +938,7 @@ function TodayContent() {
                     {needsAttention && (
                       <span className="inline-flex items-center gap-1 text-[11px] text-[#ff9b87]">
                         <AlertTriangle className="h-3 w-3" />
-                        Needs practice (decay risk)
+                        Needs practice soon
                       </span>
                     )}
                   </div>
@@ -946,7 +946,7 @@ function TodayContent() {
                   {isFocused && (
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3 text-xs">
                       <span className="text-ash">
-                        Stay with this single step until the bell, or log proof as soon as it&apos;s done.
+                        Focus on this single step until the timer ends, or log proof as soon as it&apos;s done.
                       </span>
                       <button
                         type="button"
@@ -1010,14 +1010,14 @@ function TodayContent() {
                 <div className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-ash">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ash" />
                   <span>
-                    No daily quests scheduled for today. Closing will seal your reflection cleanly.
+                    No daily quests scheduled for today. Closing will save your reflection cleanly.
                   </span>
                 </div>
               ) : !isInnRestToday && missedCount === 0 ? (
                 <div className="flex items-start gap-2 rounded-xl border border-verdant/35 bg-verdant/10 p-3 text-xs text-[#a4e2ae]">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-verdant" />
                   <span>
-                    All daily quests complete — closing today will extend your disciplined streak.
+                    All daily quests complete — closing today will extend your streak.
                   </span>
                 </div>
               ) : !isInnRestToday && missedCount > 0 ? (
@@ -1025,7 +1025,7 @@ function TodayContent() {
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
                     {missedCount} daily quest{missedCount === 1 ? "" : "s"} still open. Closing
-                    today now will assign an accountability trial until cleared.
+                    today now will assign a missed-day recovery step until completed.
                   </span>
                 </div>
               ) : null}
@@ -1162,7 +1162,7 @@ function TodayContent() {
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-medium uppercase tracking-wider text-amber-lantern">
-                          90-Day Chapter Boss • +{boss.xpReward} XP
+                          90-Day Chapter Milestone • +{boss.xpReward} XP
                         </span>
                         <span className="rounded-full border border-amber-lantern/35 bg-amber-lantern/12 px-2 py-0.5 text-[10px] font-medium text-amber-lantern">
                           {TIER_LABELS[bossTier]}
@@ -1211,7 +1211,7 @@ function TodayContent() {
                       {done
                         ? "Completed"
                         : state.punishmentLocked
-                        ? "Complete Trial to Unlock"
+                        ? "Complete Recovery Step to Unlock"
                         : "Submit Deliverable Proof"}
                     </button>
                   </div>
@@ -1230,7 +1230,7 @@ function TodayContent() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-gold">
                           <Sparkles className="h-3 w-3" />
-                          Weekly Stretch • +{wq.xpReward} XP
+                          Weekly Challenge • +{wq.xpReward} XP
                         </span>
                         <span
                           className={`font-mono-num rounded-full px-2 py-0.5 text-[10px] ${
@@ -1389,7 +1389,7 @@ function TodayContent() {
               if (lvlEvent) {
                 showBanner("ok", lvlEvent.title);
               } else if (activeProofQuest.type === "punishment") {
-                showBanner("ok", "Accountability trial completed! Milestones unlocked.");
+                showBanner("ok", "Recovery step completed! Milestones unlocked.");
               } else {
                 showBanner("ok", `Completed (+${activeProofQuest.xpReward} XP)`);
               }
@@ -1399,35 +1399,35 @@ function TodayContent() {
         />
       )}
 
-      {/* Rest Shield (Inn Token) Modal */}
+      {/* Planned Rest Day Modal */}
       {showInnModal && (
-        <ModalPortal onClose={() => setShowInnModal(false)} ariaLabel="Rest Shield">
+        <ModalPortal onClose={() => setShowInnModal(false)} ariaLabel="Planned Rest Day">
           <TavernCard variant="elevated" className="my-auto w-full max-w-md p-6">
             <div className="flex items-center gap-2.5">
               <Moon className="h-5 w-5 text-amber-lantern" />
-              <h2 className="font-display text-lg font-semibold text-parchment">Rest Shield</h2>
+              <h2 className="font-display text-lg font-semibold text-parchment">Planned Rest Day</h2>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-ash">
-              Earn 1 Rest Shield every {DAYS_PER_INN_REST_TOKEN} disciplined days (max 3). Activate{" "}
-              <strong className="text-parchment">in advance</strong> for exams or sick days to pause
-              decay and penalties.
+              Earn 1 Planned Rest Day every {DAYS_PER_INN_REST_TOKEN} consistent days (max 3).
+              Schedule it <strong className="text-parchment">in advance</strong> for exams, travel,
+              or sick days to pause skill decay and missed-day penalties.
             </p>
             <div className="mt-4 rounded-xl bg-[#110e0c] p-3.5 text-xs">
               <div className="flex justify-between">
-                <span className="text-ash">Available Shields</span>
+                <span className="text-ash">Available Rest Days</span>
                 <span className="font-mono-num font-semibold text-amber-lantern">
                   {state.innRestTokens} / 3
                 </span>
               </div>
               <div className="mt-1.5 flex justify-between">
-                <span className="text-ash">Next Shield Progress</span>
+                <span className="text-ash">Next Rest Day Progress</span>
                 <span className="font-mono-num text-parchment">
                   {state.disciplinedDaysTowardsToken} / {DAYS_PER_INN_REST_TOKEN} days
                 </span>
               </div>
               {hasScheduledRest && state.innRestScheduledForDayKey && (
                 <div className="mt-1.5 flex justify-between">
-                  <span className="text-ash">Shielded Date</span>
+                  <span className="text-ash">Scheduled Rest Date</span>
                   <span className="font-mono-num font-medium text-verdant">
                     {state.innRestScheduledForDayKey}
                   </span>

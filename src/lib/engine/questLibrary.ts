@@ -34,7 +34,7 @@ export interface QuestLibraryTemplate {
 
 export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
   // =========================================================================
-  // RHETORIC & OUTREACH (charisma) — 12 quests
+  // COMMUNICATION & OUTREACH (charisma) — 12 quests
   // =========================================================================
   {
     id: "lib_cha_01",
@@ -43,10 +43,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 15,
     xp: 35,
-    promptHint: "Name who you observed, the specific strength you noticed, and why it mattered.",
-    title: "Observe a Strength",
+    promptHint: "Name who you observed, the specific strength you noticed, and why it stood out.",
+    title: "Notice One Specific Strength in Someone Today",
     description:
-      "Notice one genuine strength, craft detail, or quiet effort in someone around {setting} and note what made it effective.",
+      "Pay attention to one thing someone around {setting} does well today, and write down what made it effective.",
   },
   {
     id: "lib_cha_02",
@@ -56,9 +56,9 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     defaultMinutes: 15,
     xp: 40,
     promptHint: "Share who you complimented, the exact detail you praised, and how they reacted.",
-    title: "Genuine Specific Compliment",
+    title: "Give One Specific, Genuine Compliment",
     description:
-      "Give one person a specific, earned compliment anchored in something they built, said, or handled well — zero generic fluff.",
+      "Compliment one person on something specific they built, said, or handled well today.",
   },
   {
     id: "lib_cha_03",
@@ -68,9 +68,9 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     defaultMinutes: 20,
     xp: 45,
     promptHint: "Note who you spoke with, how you opened the conversation, and one thing you learned.",
-    title: "Initiate a Low-Stakes Conversation",
+    title: "Start a Short Friendly Conversation",
     description:
-      "Start a brief, friendly conversation with someone new or someone you rarely talk to in {setting} without waiting for an excuse.",
+      "Say hello and have a brief 2-minute chat with someone new or someone you rarely talk to in {setting}.",
   },
   {
     id: "lib_cha_04",
@@ -80,9 +80,9 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     defaultMinutes: 20,
     xp: 45,
     promptHint: "List the 3 follow-up questions you asked and the most surprising answer you heard.",
-    title: "Follow-Up Question Challenge",
+    title: "Ask 3 Follow-Up Questions in One Conversation",
     description:
-      "In a real conversation today, ask at least 3 thoughtful follow-up questions before steering the topic back to yourself.",
+      "In a real conversation today, ask 3 genuinely curious follow-up questions before talking about yourself.",
   },
   {
     id: "lib_cha_05",
@@ -91,10 +91,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 20,
     xp: 40,
-    promptHint: "Write what you paraphrased back and whether they confirmed you nailed their meaning.",
-    title: "Active Listening Check",
+    promptHint: "Write what you summarized back and whether they confirmed you understood them.",
+    title: "Summarize Someone's Point Before Replying",
     description:
-      "During a discussion touching {project} or daily life, paraphrase the other person's core point in your own words before responding.",
+      "During a conversation about {project} or daily life, repeat the other person's main point in your own words to make sure you understood them.",
   },
   {
     id: "lib_cha_06",
@@ -104,9 +104,9 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     defaultMinutes: 25,
     xp: 50,
     promptHint: "Note who you reached out to, why them, and what you asked or offered.",
-    title: "Warm Outreach / Reconnect",
+    title: "Reconnect With 2 People You Respect",
     description:
-      "Send 2–3 warm, zero-fluff messages to peers, mentors, or past collaborators tied to {skill} with real curiosity.",
+      "Send 2–3 short, thoughtful messages to classmates, peers, or mentors connected to {skill}.",
   },
   {
     id: "lib_cha_07",
@@ -116,9 +116,9 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     defaultMinutes: 25,
     xp: 50,
     promptHint: "Summarize your 90-second story's setup, turning point, and takeaway.",
-    title: "Story Rep",
+    title: "Practice Telling a 90-Second Story Out Loud",
     description:
-      "Draft and deliver (aloud or on voice memo) a crisp 90-second story about a real lesson from {project} with setup, tension, and punchline.",
+      "Outline and speak aloud (or record a voice memo of) a clear 90-second story about a real lesson from {project}.",
   },
   {
     id: "lib_cha_08",
@@ -127,10 +127,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 25,
     xp: 50,
-    promptHint: "Share who you asked, your exact question, and the sharpest piece of advice they gave.",
-    title: "Ask for a Perspective",
+    promptHint: "Share who you asked, your exact question, and the most useful advice they gave.",
+    title: "Ask Someone for Honest Advice",
     description:
-      "Ask someone whose judgment you respect for honest perspective or critique on one concrete decision in {project}.",
+      "Ask someone whose judgment you trust for their honest opinion on one specific decision in {project}.",
   },
   {
     id: "lib_cha_09",
@@ -140,9 +140,9 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     defaultMinutes: 15,
     xp: 35,
     promptHint: "Log the name and specific detail you recalled and used naturally.",
-    title: "Name-and-Detail Recall",
+    title: "Remember and Use Someone's Name and Detail",
     description:
-      "Remember and naturally use someone's name along with one specific detail they shared earlier in the day or week.",
+      "Intentionally remember and use someone's name along with one detail they mentioned earlier.",
   },
   {
     id: "lib_cha_10",
@@ -151,10 +151,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 20,
     xp: 45,
-    promptHint: "Note which vocal habit you spotted in take 1 and how take 2 improved.",
-    title: "Vocal Presence & Pace Drill",
+    promptHint: "Note which speaking habit you spotted in take 1 and how take 2 improved.",
+    title: "Record and Improve a 2-Minute Explanation",
     description:
-      "Record a 2-minute spoken pitch on {project}, audit filler words and pacing, then re-record with deliberate pauses and steady tone.",
+      "Record yourself explaining {project} for 2 minutes, listen for filler words or rushing, and record one cleaner take.",
   },
   {
     id: "lib_cha_11",
@@ -164,9 +164,9 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     defaultMinutes: 25,
     xp: 55,
     promptHint: "State the direct ask you made, who you asked, and the outcome (yes, no, or next step).",
-    title: "Direct Request Practice",
+    title: "Make One Clear, Direct Request",
     description:
-      "Make one clear, respectful, direct request (feedback, an intro, collaboration, or a boundary) for {skill} without hedging.",
+      "Ask clearly and politely for one thing that helps your {skill} (feedback, an introduction, help, or a boundary) without over-apologizing.",
   },
   {
     id: "lib_cha_12",
@@ -175,14 +175,14 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 20,
     xp: 40,
-    promptHint: "Name the moment you hesitated, the root trigger, and the cleaner line you scripted.",
-    title: "Social Friction Post-Mortem",
+    promptHint: "Name the moment you hesitated, why it felt awkward, and what you will say next time.",
+    title: "Reflect on One Awkward Conversation",
     description:
-      "Review one awkward or avoided social moment from this week, dissect the hesitation, and script a calm opening for next time.",
+      "Think back to one tense or hesitant social moment this week, note why it felt awkward, and write down what you will say next time.",
   },
 
   // =========================================================================
-  // VENTURE EXECUTION (craft) — 10 quests
+  // BUILDING & EXECUTION (craft) — 10 quests
   // =========================================================================
   {
     id: "lib_crf_01",
@@ -191,10 +191,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 60,
     xp: 55,
-    promptHint: "State exactly what you built or advanced during the uninterrupted block.",
-    title: "60m Uninterrupted Build Block",
+    promptHint: "State exactly what you built or finished during the uninterrupted session.",
+    title: "60m Focused Work Session on Your Main Project",
     description:
-      "Put your phone in another room and execute a focused 60-minute build block advancing {project} with zero tab-switching.",
+      "Put your phone in another room and spend 60 minutes working directly on {project} without switching tabs.",
   },
   {
     id: "lib_crf_02",
@@ -203,10 +203,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 35,
     xp: 50,
-    promptHint: "Name the tiny artifact you shipped and where it now lives (commit, doc, demo, or link).",
-    title: "Ship One Tiny Artifact",
+    promptHint: "Name the small piece of work you finished and where it lives (commit, draft, or link).",
+    title: "Finish and Share One Small Piece of Work",
     description:
-      "Take one concrete, usable piece of {project} all the way from rough draft to finished, shippable artifact today.",
+      "Take one small part of {project} from rough draft to finished output today (a commit, draft, design, or note).",
   },
   {
     id: "lib_crf_03",
@@ -215,10 +215,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 30,
     xp: 50,
-    promptHint: "Log who reviewed your work and the #1 blunt reality check you received.",
-    title: "User / Reality Feedback Check",
+    promptHint: "Log who reviewed your work and the #1 piece of honest feedback you received.",
+    title: "Show Your Work to One Real Person for Feedback",
     description:
-      "Put a real piece of {project} in front of a user, peer, or target customer and record their unfiltered feedback.",
+      "Share a piece of {project} with a real user, classmate, or peer and write down their honest reaction.",
   },
   {
     id: "lib_crf_04",
@@ -227,10 +227,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 40,
     xp: 50,
-    promptHint: "Describe the bottleneck you removed and how much faster or cleaner the workflow is now.",
-    title: "Bottleneck Removal",
+    promptHint: "Describe the blocker you fixed and how much smoother the workflow is now.",
+    title: "40m Fix Your Biggest Workflow Blocker",
     description:
-      "Pinpoint the single biggest technical, workflow, or setup bottleneck slowing down {skill} and eliminate it cleanly.",
+      "Spend 40 minutes fixing the single most annoying bug, mess, or setup issue slowing down {skill}.",
   },
   {
     id: "lib_crf_05",
@@ -239,10 +239,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 25,
     xp: 40,
-    promptHint: "List the specific tasks you cut or deferred and the core deliverable you protected.",
-    title: "Scope Cut Audit",
+    promptHint: "List the tasks you removed or postponed and the main deliverable you protected.",
+    title: "Cut Low-Priority Tasks From Your To-Do List",
     description:
-      "Audit your active task list for {project} and deliberately cut or defer 20% of low-leverage busywork to protect shipping speed.",
+      "Review your task list for {project} and remove or postpone at least 2 low-impact items so you can focus on what matters.",
   },
   {
     id: "lib_crf_06",
@@ -251,10 +251,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 30,
     xp: 45,
-    promptHint: "Name the benchmark you studied and 2–3 actionable lessons you will steal or avoid.",
-    title: "Competitive Teardown",
+    promptHint: "Name the example you studied and 2–3 concrete ideas you can borrow or avoid.",
+    title: "Study One Great Example in Your Field",
     description:
-      "Study one top-tier reference or competitor in {skill} and write 3 concrete craft insights you can apply to {project}.",
+      "Spend 30 minutes studying a strong example or product in {skill} and write down 3 concrete ideas you can apply to {project}.",
   },
   {
     id: "lib_crf_07",
@@ -263,10 +263,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 30,
     xp: 50,
-    promptHint: "Summarize the decision made, key trade-off accepted, and measurable success criterion.",
-    title: "Decision Memo",
+    promptHint: "Summarize the decision you chose, the main trade-off, and how you will measure success.",
+    title: "Write a One-Page Decision Note",
     description:
-      "Write a tight 1-page decision memo laying out the problem, options, trade-offs, and chosen direction for {project}.",
+      "Write a short note on one open decision in {project}: list the options, trade-offs, and the path you are choosing.",
   },
   {
     id: "lib_crf_08",
@@ -275,10 +275,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 30,
     xp: 55,
-    promptHint: "Share what you published or sent, where it went live, and initial responses.",
-    title: "Distribution / Visibility Rep",
+    promptHint: "Share what you posted or sent, where it went live, and any initial replies.",
+    title: "Share a Short Progress Update Publicly",
     description:
-      "Publish a build update, demo clip, or value post putting your {skill} progress in front of real people.",
+      "Post or send a clear update, demo, or short write-up showing what you built or learned in {skill} this week.",
   },
   {
     id: "lib_crf_09",
@@ -287,10 +287,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 35,
     xp: 50,
-    promptHint: "Name the workflow or component you documented and what edge cases you clarified.",
-    title: "Zero-Context Handoff Doc",
+    promptHint: "Name the workflow or part you documented and what unclear steps you fixed.",
+    title: "Write Clear How-To Notes for Your Project",
     description:
-      "Document one core workflow, spec, or architecture piece of {project} clearly enough that a stranger could run it cold.",
+      "Clean up instructions, README notes, or steps for {project} so your future self (or someone new) could pick it up in 5 minutes.",
   },
   {
     id: "lib_crf_10",
@@ -299,14 +299,14 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 4,
     defaultMinutes: 25,
     xp: 45,
-    promptHint: "List the top failure modes you imagined and the exact safeguard you put in place today.",
-    title: "Pre-Mortem Drill",
+    promptHint: "List the 3 risks you identified and the one preventative step you took today.",
+    title: "Spot 3 Risks That Could Slow Your Project",
     description:
-      "Imagine {project} failed 90 days from now: identify the 3 most likely causes and implement one concrete safeguard today.",
+      "List the 3 most likely reasons {project} could stall over the next 90 days, and take one step to prevent the biggest one today.",
   },
 
   // =========================================================================
-  // COMMANDER VITALITY (vitality) — 10 quests
+  // HEALTH & ENERGY (vitality) — 10 quests
   // =========================================================================
   {
     id: "lib_vit_01",
@@ -315,10 +315,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 35,
     xp: 45,
-    promptHint: "Log the movements, sets/reps, or intensity you completed.",
-    title: "35m Strength or Resistance Circuit",
+    promptHint: "Log the exercises, sets/reps, or intensity you completed.",
+    title: "35m Strength or Bodyweight Workout",
     description:
-      "Complete a deliberate strength or bodyweight resistance session for {skill} with controlled form and logged working sets.",
+      "Complete a 35-minute strength or bodyweight training session for {skill} with steady form and log what you did.",
   },
   {
     id: "lib_vit_02",
@@ -327,10 +327,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 30,
     xp: 40,
-    promptHint: "Note your route, duration/distance, and how your head felt afterward.",
-    title: "Zone 2 / Brisk Outdoor Walk",
+    promptHint: "Note your route, duration or distance, and how you felt afterward.",
+    title: "30m Brisk Outdoor Walk Without Your Phone",
     description:
-      "Complete 30 minutes of steady Zone 2 cardio or a brisk outdoor walk with zero phone scrolling.",
+      "Take a 30-minute brisk walk or light jog outside without scrolling on your phone.",
   },
   {
     id: "lib_vit_03",
@@ -339,10 +339,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 20,
     xp: 35,
-    promptHint: "Name the tight areas you targeted (hips, thoracic spine, shoulders) and drills done.",
-    title: "Mobility & Posture Reset",
+    promptHint: "Name the tight areas you stretched (hips, shoulders, upper back) and exercises done.",
+    title: "20m Stretching & Posture Reset",
     description:
-      "Run a focused joint-mobility and posture sequence to undo desk stiffness and protect long-term training durability.",
+      "Spend 20 minutes stretching tight hips, shoulders, and upper back to undo desk stiffness.",
   },
   {
     id: "lib_vit_04",
@@ -351,10 +351,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 15,
     xp: 30,
-    promptHint: "Note what time you got outside, water intake, and how your morning alertness responded.",
-    title: "Morning Sunlight & Hydration",
+    promptHint: "Note what time you went outside, water drunk, and how awake you felt.",
+    title: "Get 15m of Morning Sunlight & Water",
     description:
-      "Get 10–15 minutes of outdoor morning light and hydrate before your first caffeine or social feed check.",
+      "Step outside for 10–15 minutes of natural morning light and drink a full glass of water before checking social feeds.",
   },
   {
     id: "lib_vit_05",
@@ -363,10 +363,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 25,
     xp: 50,
-    promptHint: "Log your interval structure (e.g., 6x30s sprints) and peak effort felt.",
-    title: "Sprint / Conditioning Finisher",
+    promptHint: "Log your interval structure (e.g., 6x30s sprints) and effort level.",
+    title: "25m Cardio Intervals Session",
     description:
-      "Push your cardiovascular ceiling with controlled sprint intervals, hill repeats, or a high-output conditioning circuit.",
+      "Complete 25 minutes of structured cardio intervals (running, cycling, jump rope, or stairs) with steady recovery breaks.",
   },
   {
     id: "lib_vit_06",
@@ -375,10 +375,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 30,
     xp: 40,
-    promptHint: "Record your screen-off time, wind-down ritual, and target lights-out hour.",
-    title: "Sleep Runway Lock",
+    promptHint: "Record your screen-off time, wind-down routine, and target bedtime.",
+    title: "Turn Off Screens 30m Before Bed",
     description:
-      "Park screens 30 minutes before bed, dim lights, and lock a clean sleep runway so tomorrow's {project} focus starts sharp.",
+      "Put away bright screens 30 minutes before sleep and dim your room so you wake up rested for {project}.",
   },
   {
     id: "lib_vit_07",
@@ -387,10 +387,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 15,
     xp: 35,
-    promptHint: "Identify your peak energy hours, afternoon dip time, and one schedule adjustment.",
-    title: "Energy-Peak Audit",
+    promptHint: "Identify your sharpest focus hours, afternoon dip time, and one schedule tweak.",
+    title: "Notice Your Peak Energy Hours Today",
     description:
-      "Track your energy highs and crashes across {setting} today so you can schedule hard work during your real peak window.",
+      "Pay attention to when your focus feels sharpest and when it dips across {setting} today, and note the best time for hard work.",
   },
   {
     id: "lib_vit_08",
@@ -399,10 +399,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 20,
     xp: 35,
-    promptHint: "State what meal or snack you upgraded and how your afternoon energy held up.",
-    title: "Fuel Quality Swap",
+    promptHint: "State what meal or snack you swapped and how your afternoon energy felt.",
+    title: "Swap One Processed Snack for a Whole-Food Meal",
     description:
-      "Prepare or choose one nutrient-dense, high-protein whole-food meal in place of a default convenience or crash-inducing snack.",
+      "Choose one balanced, high-protein whole-food meal or snack today instead of sugary or processed convenience food.",
   },
   {
     id: "lib_vit_09",
@@ -411,10 +411,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 15,
     xp: 30,
-    promptHint: "Note the breathing/NSDR protocol used and how your stress level shifted (1-10).",
-    title: "Breathing / Downshift Reset",
+    promptHint: "Note the breathing method used and how your stress shifted (1-10).",
+    title: "15m Slow Breathing & Stress Reset",
     description:
-      "Complete 10–15 minutes of physiological sighs, box breathing, or NSDR to clear nervous-system static.",
+      "Spend 10–15 minutes doing slow nasal or box breathing in a quiet spot to lower stress and clear your head.",
   },
   {
     id: "lib_vit_10",
@@ -423,14 +423,14 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 30,
     xp: 40,
-    promptHint: "Log the recovery movement you did (and who joined, if anyone) plus soreness change.",
-    title: "Active Recovery Session",
+    promptHint: "Log the light movement you did (and who joined, if anyone) plus how your body felt.",
+    title: "30m Light Recovery Movement",
     description:
-      "Do a low-impact recovery walk, stretch, or light mobility session — solo outdoors or with a friend — to speed recovery.",
+      "Do 30 minutes of easy, low-intensity movement—a relaxed walk, gentle swim, or light stretch—to help your body recover.",
   },
 
   // =========================================================================
-  // INTELLECT & DEEP STUDY (intellect) — 10 quests
+  // LEARNING & DEEP STUDY (intellect) — 10 quests
   // =========================================================================
   {
     id: "lib_int_01",
@@ -439,10 +439,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 45,
     xp: 50,
-    promptHint: "List the topics you tested yourself on without notes and which gaps you uncovered.",
-    title: "45m Active Recall Session",
+    promptHint: "List the topics you tested yourself on without notes and what gaps you found.",
+    title: "45m Test Yourself From Memory (No Notes)",
     description:
-      "Close all notes and test yourself from memory on core concepts in {skill}, marking every gap for targeted review.",
+      "Close your notes for 45 minutes and write down everything you can recall on key topics in {skill}, then check what you missed.",
   },
   {
     id: "lib_int_02",
@@ -452,9 +452,9 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     defaultMinutes: 30,
     xp: 45,
     promptHint: "Name the concept you explained from scratch and the jargon you simplified.",
-    title: "Feynman Blank-Page Synthesis",
+    title: "30m Explain One Hard Concept in Simple Words",
     description:
-      "Explain one tough concept from {skill} on a blank page in plain, crisp prose as if teaching an intelligent beginner.",
+      "Pick one difficult idea in {skill} and write a clear 1-page explanation in everyday language, as if teaching a beginner.",
   },
   {
     id: "lib_int_03",
@@ -463,10 +463,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 35,
     xp: 45,
-    promptHint: "Cite the source you read and the 3 sharpest insights you extracted.",
-    title: "Primary Source Deep Read",
+    promptHint: "Cite what you read and the 3 clearest takeaways you wrote down.",
+    title: "35m Read One Important Source & Take 3 Notes",
     description:
-      "Read a technical paper, foundational chapter, or primary doc relevant to {project} slowly and capture 3 structured notes.",
+      "Spend 35 minutes reading a core chapter, paper, or guide related to {project} and write 3 clear takeaways.",
   },
   {
     id: "lib_int_04",
@@ -475,10 +475,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 40,
     xp: 55,
-    promptHint: "Record how many problems you attempted under the clock, score, and hardest snag.",
-    title: "Timed Problem Set Drill",
+    promptHint: "Record how many problems you attempted, your score, and the hardest snag.",
+    title: "40m Practice Problems Under a Timer",
     description:
-      "Solve challenging problems in {skill} under a strict timer without peeking at hints until the block ends.",
+      "Work through challenging practice problems in {skill} for 40 minutes without checking hints or solutions until the timer ends.",
   },
   {
     id: "lib_int_05",
@@ -487,10 +487,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 25,
     xp: 40,
-    promptHint: "Describe 2–3 mistakes you dissected and the exact heuristic that prevents repeating them.",
-    title: "Error Log & Mistake Dissection",
+    promptHint: "Describe 2–3 mistakes you reviewed and the simple check that prevents each one.",
+    title: "25m Review Recent Mistakes & How to Fix Them",
     description:
-      "Review 3 recent errors or blind spots in {skill} and codify the exact rule or mental check that eliminates each one.",
+      "Look over 2–3 recent mistakes in {skill} for 25 minutes and write down the simple check that prevents repeating each one.",
   },
   {
     id: "lib_int_06",
@@ -499,10 +499,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 25,
     xp: 40,
-    promptHint: "Describe the connections you mapped and one relationship that finally clicked.",
-    title: "Concept Map / Mental Model Sketch",
+    promptHint: "Describe the connections you sketched and one idea that clicked.",
+    title: "25m Sketch a One-Page Concept Map",
     description:
-      "Draw a 1-page visual map showing how the core principles of {skill} connect directly to {project}.",
+      "Spend 25 minutes drawing a 1-page diagram showing how the main ideas in {skill} connect to {project}.",
   },
   {
     id: "lib_int_07",
@@ -511,10 +511,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 25,
     xp: 45,
-    promptHint: "Share who you taught or asked and what question deepened your grasp.",
-    title: "Peer Teach-Back or Office Hours",
+    promptHint: "Share who you taught or asked and what question deepened your understanding.",
+    title: "25m Teach a Topic to Someone or Ask a Mentor",
     description:
-      "Explain one tricky topic aloud to a peer or bring 2 sharp, prepared questions to a mentor, seminar, or study partner.",
+      "Spend 25 minutes explaining a tricky concept aloud to a friend, or bring 2 prepared questions to office hours or a mentor.",
   },
   {
     id: "lib_int_08",
@@ -523,10 +523,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 20,
     xp: 35,
-    promptHint: "Log how many recall cards you reviewed/created and the hardest card mastered.",
-    title: "Spaced Repetition Queue Zero",
+    promptHint: "Log how many flashcards you reviewed or created and the toughest one learned.",
+    title: "20m Review Flashcards or Study Notes",
     description:
-      "Clear your spaced-repetition queue or author 8 crisp, high-yield recall cards from today's {skill} study.",
+      "Spend 20 minutes clearing your review flashcards or writing 8 clear question-and-answer cards from today's {skill} session.",
   },
   {
     id: "lib_int_09",
@@ -535,10 +535,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 25,
     xp: 45,
-    promptHint: "Summarize the strongest counter-argument you wrote and whether it shifted your view.",
-    title: "Steelman Counter-Argument",
+    promptHint: "Summarize the strongest objection you wrote and whether it changed your plan.",
+    title: "25m Challenge Your Own Plan's Weak Spots",
     description:
-      "Research and write the strongest possible argument against your current approach to {project} to expose weak assumptions.",
+      "Spend 25 minutes writing down the strongest arguments against your current approach to {project} so you can spot blind spots early.",
   },
   {
     id: "lib_int_10",
@@ -547,14 +547,14 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 4,
     defaultMinutes: 30,
     xp: 50,
-    promptHint: "List the top takeaways synthesized and the #1 experiment they unlock next.",
-    title: "Executive Synthesis Brief",
+    promptHint: "List the 5 takeaways you wrote and the #1 next step they unlock.",
+    title: "30m Summarize What You Learned in 5 Bullet Points",
     description:
-      "Distill your recent study in {skill} into a razor-sharp 5-bullet synthesis brief tied directly to {project}.",
+      "Spend 30 minutes distilling your recent study in {skill} into 5 clear bullet points you can use directly on {project}.",
   },
 
   // =========================================================================
-  // WILLPOWER & MONK FOCUS (willpower) — 10 quests
+  // FOCUS & CONSISTENCY (willpower) — 10 quests
   // =========================================================================
   {
     id: "lib_wil_01",
@@ -563,10 +563,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 45,
     xp: 50,
-    promptHint: "Note where you parked your phone and what you finished during the block.",
-    title: "45m Phone-in-Another-Room Block",
+    promptHint: "Note where you left your phone and what you finished during the session.",
+    title: "45m Deep Work With Phone in Another Room",
     description:
-      "Place your phone physically outside your workspace and execute one single-task block on {project} with zero distractions.",
+      "Leave your phone outside your room and work on {project} for 45 uninterrupted minutes.",
   },
   {
     id: "lib_wil_02",
@@ -575,10 +575,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 30,
     xp: 45,
-    promptHint: "Share what you did instead of scrolling during your first hour awake.",
-    title: "First-Hour No-Feed Oath",
+    promptHint: "Share what you did instead of scrolling during your first 30 minutes awake.",
+    title: "30m Morning Routine Before Checking Any Feeds",
     description:
-      "Protect the first 60 minutes after waking completely free of social feeds, news, and short-form video.",
+      "Spend your first 30 minutes awake getting ready, moving, or planning—without opening social media, news, or messages.",
   },
   {
     id: "lib_wil_03",
@@ -587,10 +587,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 1,
     defaultMinutes: 20,
     xp: 35,
-    promptHint: "Name the 2 triggers you spotted and the physical friction you added to each.",
-    title: "Friction Environment Audit",
+    promptHint: "Name the 2 distractions you spotted and how you made each harder to reach.",
+    title: "Remove 2 Distractions From Your Workspace",
     description:
-      "Identify 2 environmental triggers in {setting} that pull you into drift and add real friction (logout, blocker, distance).",
+      "Spot 2 things in {setting} that pull your attention away and make them harder to reach (log out, block a site, or clear your desk).",
   },
   {
     id: "lib_wil_04",
@@ -599,10 +599,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 35,
     xp: 50,
-    promptHint: "Name the avoided task you tackled first and how long resistance lasted once you started.",
-    title: "Eat the Frog First",
+    promptHint: "Name the task you started with and how long resistance lasted once you began.",
+    title: "35m Start With the Task You Have Been Avoiding",
     description:
-      "Complete the single task you have been avoiding most on {project} before touching email, chat, or easy admin.",
+      "Spend 35 minutes working on the single task on {project} you have been putting off before checking email or easy chores.",
   },
   {
     id: "lib_wil_05",
@@ -611,10 +611,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 15,
     xp: 35,
-    promptHint: "Describe the distraction urge you caught, the emotion behind it, and how you returned.",
-    title: "Impulse Urge-Surfing Log",
+    promptHint: "Describe the urge you noticed, what triggered it, and how you returned to work.",
+    title: "Pause 3 Minutes Before Giving In to a Distraction",
     description:
-      "Catch one strong distraction impulse today, pause for 3 minutes without giving in, log the trigger, and return to {skill}.",
+      "When you feel the urge to check your phone or switch tasks today, wait 3 minutes, write down what triggered it, and return to {skill}.",
   },
   {
     id: "lib_wil_06",
@@ -623,10 +623,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 20,
     xp: 40,
-    promptHint: "Write at least 2 of the 'If [trigger], then [action]' rules you created.",
-    title: "Implementation Intention Script",
+    promptHint: "Write at least 2 of the 'If distracted, then I will...' rules you created.",
+    title: "Write 3 'If Distracted, Then I Will...' Rules",
     description:
-      "Draft 3 concrete 'If [obstacle], then I will [action]' scripts tailored to {setting} and keep them visible at your desk.",
+      "Write 3 simple 'If [distraction happens], then I will [specific response]' rules for {setting} and keep them visible where you work.",
   },
   {
     id: "lib_wil_07",
@@ -635,10 +635,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 2,
     defaultMinutes: 15,
     xp: 40,
-    promptHint: "Note who you checked in with and the exact commitment or proof you shared.",
-    title: "Accountability Check-In Ping",
+    promptHint: "Note who you messaged and the specific task you committed to finishing.",
+    title: "Send a Quick Progress Check-In to a Friend",
     description:
-      "Send a concise commitment or proof-of-work update on {project} to a trusted peer or accountability partner.",
+      "Send a short message to a friend or study partner sharing the one thing on {project} you are finishing today.",
   },
   {
     id: "lib_wil_08",
@@ -647,10 +647,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 30,
     xp: 45,
-    promptHint: "Log your cutoff time and what helped you honor it cleanly.",
-    title: "Digital Sunset Lock",
+    promptHint: "Log your cutoff time and what helped you stick to it tonight.",
+    title: "Shut Down Screens at a Set Evening Cutoff",
     description:
-      "Shut down recreational screens and work tabs at a fixed evening cutoff so tomorrow's {skill} rep starts with clarity.",
+      "Close work tabs and entertainment screens at a set time tonight (at least 30 minutes early) so tomorrow's {skill} session starts fresh.",
   },
   {
     id: "lib_wil_09",
@@ -659,10 +659,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 3,
     defaultMinutes: 20,
     xp: 40,
-    promptHint: "Share which promise held, where one slipped, and the concrete guardrail you added.",
-    title: "Hard Commitment Review",
+    promptHint: "Share which habit held up, where you slipped, and the adjustment you chose.",
+    title: "Review Your Weekly Habits & Add One Guardrail",
     description:
-      "Audit every commitment you made to yourself this week, pinpoint one leak, and install a guardrail before tomorrow.",
+      "Spend 20 minutes checking which habits held up this week, where you slipped, and one practical adjustment for tomorrow.",
   },
   {
     id: "lib_wil_10",
@@ -671,10 +671,10 @@ export const QUEST_LIBRARY: QuestLibraryTemplate[] = [
     tier: 4,
     defaultMinutes: 60,
     xp: 60,
-    promptHint: "Report the exact duration completed, zero-switch discipline, and concrete output.",
-    title: "60m Monastic Deep Sprint",
+    promptHint: "Report how long you focused, what you finished, and if you avoided switching tabs.",
+    title: "60m Distraction-Free Single-Task Session",
     description:
-      "Execute an unbroken deep-focus sprint on {project} with notifications silenced, single window open, and zero context switches.",
+      "Mute all notifications, keep only one work window open, and focus on {project} for 60 uninterrupted minutes.",
   },
 ];
 
@@ -751,7 +751,7 @@ function deriveProjectContext(state: CharacterState): string {
   }
   const target = state.realityCalibration?.target90DayOutcome?.trim();
   if (target) return target;
-  return "your flagship chapter";
+  return "your active chapter goal";
 }
 
 function applyDurationToTitle(title: string, minutes: number): string {

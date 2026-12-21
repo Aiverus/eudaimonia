@@ -1,7 +1,7 @@
 {
-  "name": "Eudaimonia — Personal Growth RPG",
+  "name": "Eudaimonia — Build Your 5-Year Self",
   "short_name": "Eudaimonia",
-  "description": "Forge a 5-year character build, keep daily oaths under strict Midnight Judgment, and watch your real-life Growth Log unfold.",
+  "description": "Turn your 5-year vision into clear daily quests, build real skills with XP, and track your growth chapter by chapter.",
   "start_url": "/tavern",
   "display": "standalone",
   "background_color": "#141210",

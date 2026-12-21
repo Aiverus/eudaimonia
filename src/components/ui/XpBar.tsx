@@ -70,13 +70,13 @@ export const SkillStatusBadge = React.memo(function SkillStatusBadge({
   if (status === "rusty") {
     return (
       <span className="inline-flex items-center gap-1 rounded-full border border-amber-lantern/45 bg-amber-lantern/15 px-2 py-0.5 text-[11px] font-medium text-amber-lantern">
-        Rusty • Decay Soon
+        Needs Practice Soon
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-crimson/55 bg-crimson/20 px-2 py-0.5 text-[11px] font-medium text-[#ff937d]">
-      Decaying
+      Losing XP
     </span>
   );
 });

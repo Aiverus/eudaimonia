@@ -13,12 +13,12 @@ const CELL_STYLES: Record<HeatmapCell["status"], string> = {
 };
 
 const STATUS_LABEL: Record<HeatmapCell["status"], string> = {
-  disciplined: "Disciplined Oath",
-  partial: "Partial (Punishment Risk)",
-  missed: "Missed Midnight",
-  inn_rest: "Inn Rest Sanctuary",
+  disciplined: "All Quests Completed",
+  partial: "Partial Day",
+  missed: "Missed Day",
+  inn_rest: "Planned Rest Day",
   today: "Active Today",
-  empty: "Before Journey / No Log",
+  empty: "Before Journey / No Check-In",
 };
 
 export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
@@ -61,7 +61,7 @@ export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-ash">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-verdant/85" /> Disciplined
+          <span className="h-2.5 w-2.5 rounded-xs bg-verdant/85" /> Completed
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-xs bg-amber-lantern/70" /> Partial
@@ -70,7 +70,7 @@ export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
           <span className="h-2.5 w-2.5 rounded-xs bg-crimson/80" /> Missed
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-[#637fa8]/75" /> Inn Rest
+          <span className="h-2.5 w-2.5 rounded-xs bg-[#637fa8]/75" /> Planned Rest
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-xs border border-amber-lantern bg-amber-lantern/20" />{" "}

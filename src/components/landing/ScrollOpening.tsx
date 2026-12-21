@@ -348,7 +348,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
               lineHeight: 0.88,
             }}
           >
-            Forge Your Future
+            Build Your Future
           </h1>
 
           {/* 3D Perspective Orbiting Quest Ring */}
@@ -364,7 +364,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
             onClick={handleLoadDemo}
             className="text-xs font-medium text-parchment/60 underline underline-offset-4 transition-colors hover:text-parchment sm:hidden"
           >
-            Try 14-day veteran demo
+            Try 14-day sample journey
           </button>
 
           <button
@@ -372,7 +372,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
             onClick={() => chapter2Ref.current?.scrollIntoView({ behavior: "smooth" })}
             className="group flex flex-col items-center gap-1.5 text-[10px] font-medium tracking-[0.24em] uppercase text-parchment/55 transition-colors hover:text-[#D6B26E]"
           >
-            <span>Scroll to witness the cadence</span>
+            <span>Scroll to see how your days compound</span>
             <ArrowDown className="scroll-cue-anim h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
@@ -405,11 +405,11 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
           <div className="flex flex-col items-center text-center">
             <div className="flex items-center gap-3 text-[11px] font-medium tracking-[0.26em] uppercase text-[#7A5E35]">
               <span className="h-px w-7 bg-[#7A5E35]/40" aria-hidden="true" />
-              <span>Chapter II · Midnight Judgment</span>
+              <span>Chapter II · Daily Cutoff</span>
               <span className="h-px w-7 bg-[#7A5E35]/40" aria-hidden="true" />
             </div>
             <p className="mt-3 max-w-md text-sm text-[#171411]/70">
-              Every day closes at local midnight. Proof compounds your future; drift is never hidden.
+              Every day closes at local midnight. Real proof builds momentum; missed days get a clean reset.
             </p>
           </div>
 
@@ -417,7 +417,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
           <div className="relative my-14 flex min-h-[260px] items-center justify-center sm:my-20 sm:min-h-[360px]">
             {/* Enormous subtle background editorial serif live clock */}
             <div
-              aria-label={`Time remaining until midnight judgment: ${countdown}`}
+              aria-label={`Time remaining until daily cutoff: ${countdown}`}
               className="font-editorial pointer-events-none select-none text-center font-normal leading-none tracking-[-0.04em] text-[#171411]/[0.095]"
               style={{
                 fontSize: "clamp(4.4rem, 18.5vw, 16.5rem)",
@@ -478,7 +478,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
             {/* Live label beneath the clock */}
             <div className="pointer-events-none absolute bottom-0 flex items-center gap-2 text-[11px] font-medium tracking-[0.22em] uppercase text-[#171411]/55">
               <span className="h-1.5 w-1.5 rounded-full bg-[#B55B34]" aria-hidden="true" />
-              <span className="font-mono-num">Local Midnight Reckoning · {countdown}</span>
+              <span className="font-mono-num">Local Midnight Cutoff · {countdown}</span>
             </div>
           </div>
 
@@ -487,30 +487,30 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
             <div className="space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.18em] uppercase text-[#8C6730]">
                 <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Strict Midnight Judgment</span>
+                <span>Daily Midnight Cutoff</span>
               </div>
               <h2 className="font-editorial text-2xl font-semibold leading-tight text-[#171411] sm:text-3xl">
-                An honest ledger that never fakes progress.
+                Honest progress tracking that never fakes growth.
               </h2>
               <p className="text-sm leading-relaxed text-[#171411]/75">
-                Every daily quest requires tangible proof before 00:00. Completed vows award XP and
-                advance your 5-year projection; skipped vows trigger a calm, deliberate reckoning so
-                tomorrow starts clean instead of sliding into quiet drift.
+                Every daily quest asks for a quick note of real proof before 00:00. Completed quests
+                earn XP toward your 5-year journey; missed quests assign one practical recovery step
+                tomorrow so a slip never turns into weeks of drift.
               </p>
             </div>
 
             <div className="space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.18em] uppercase text-[#8C6730]">
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Earned Rest Shields</span>
+                <span>Planned Rest Days</span>
               </div>
               <h2 className="font-editorial text-2xl font-semibold leading-tight text-[#171411] sm:text-3xl">
-                Discipline built for years, not a 4-day sprint.
+                Consistency built for years, not a 4-day sprint.
               </h2>
               <p className="text-sm leading-relaxed text-[#171411]/75">
-                Consistency unlocks Inn Rest Shields. When illness, travel, or deep recovery calls,
-                you schedule a protected rest day in advance—preserving your streak without guilt or
-                burnout.
+                Every 10 consistent days earns a Planned Rest Day. When exams, travel, or illness
+                come up, pause a day in advance—keeping your streak and skill progress intact
+                without guilt or burnout.
               </p>
             </div>
           </div>
@@ -570,7 +570,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
                       Day 14 · Evening Check-In
                     </p>
                     <p className="font-editorial mt-0.5 text-xl font-semibold text-parchment">
-                      Campfire Verdict
+                      Evening Campfire
                     </p>
                   </div>
                   <span className="font-mono-num inline-flex items-center gap-1 rounded-full border border-[#5BB374]/35 bg-[#5BB374]/12 px-2.5 py-1 text-[10px] font-semibold text-[#5BB374]">
@@ -646,7 +646,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
                 Patterns
               </h2>
               <p className="mt-4 hidden text-xs tracking-[0.14em] uppercase text-[#171411]/55 lg:block">
-                Compounding proof ledger
+                Compounding growth log
               </p>
             </div>
           </div>
@@ -668,7 +668,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
                 Real Data Over Motivation
               </p>
               <p className="text-sm leading-relaxed text-[#171411]/75">
-                As weeks stack, your Proof Ledger reveals which mornings unlock flow and which
+                As weeks stack, your Growth Log reveals which mornings unlock flow and which
                 triggers steal your hours—turning self-improvement into calm engineering.
               </p>
             </div>

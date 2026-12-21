@@ -90,7 +90,7 @@ function InsightsContent() {
           </div>
         </TavernCard>
         <TavernCard variant="surface" className="p-4">
-          <div className="text-[11px] text-ash">Total XP Forged</div>
+          <div className="text-[11px] text-ash">Total XP Earned</div>
           <div className="font-mono-num mt-1 text-2xl font-semibold text-parchment">
             {comparison.totalXpEarned}
           </div>
@@ -254,8 +254,8 @@ function InsightsContent() {
 
             <div className="flex justify-end">
               <span className="inline-flex items-center gap-1 text-[11px] text-ash">
-                Trials survived: {comparison.punishmentsCleared} • Milestones beaten:{" "}
-                {comparison.bossesDefeated}
+                Recovery steps completed: {comparison.punishmentsCleared} • Chapter milestones
+                completed: {comparison.bossesDefeated}
                 <ArrowRight className="h-3 w-3" />
               </span>
             </div>

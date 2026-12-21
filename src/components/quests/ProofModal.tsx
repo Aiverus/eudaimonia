@@ -243,12 +243,12 @@ export function ProofModal({
     } else if (isWeekly && state) {
       const check = validateWeeklyProof(state, quest, payload);
       if (!check.valid) {
-        setError(check.error || "Please complete all Weekly Stretch proof fields.");
+        setError(check.error || "Please complete all Weekly Challenge proof fields.");
         return;
       }
     } else if (isBoss && bossStatus && !bossStatus.allMet) {
       setError(
-        `Meet all ${bossStatus.totalCount} milestone criteria (${bossStatus.metCount}/${bossStatus.totalCount} currently met) to claim this Chapter Boss.`
+        `Meet all ${bossStatus.totalCount} milestone criteria (${bossStatus.metCount}/${bossStatus.totalCount} currently met) to claim this Chapter Milestone.`
       );
       return;
     }
@@ -294,19 +294,19 @@ export function ProofModal({
             <div className="flex flex-wrap items-center gap-2">
               <p className="inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-amber-lantern">
                 {isPunishment ? (
-                  "Accountability Trial"
+                  "Missed-Day Recovery Step"
                 ) : isBoss ? (
                   <>
                     <Crown className="h-3 w-3" />
-                    90-Day Chapter Boss
+                    90-Day Chapter Milestone
                   </>
                 ) : isWeekly ? (
                   <>
                     <Sparkles className="h-3 w-3" />
-                    Weekly Stretch
+                    Weekly Challenge
                   </>
                 ) : (
-                  "Daily Proof Check"
+                  "Daily Quest Proof"
                 )}
               </p>
               {isBoss && (
@@ -353,7 +353,7 @@ export function ProofModal({
 
               <div
                 role="progressbar"
-                aria-label="Chapter boss milestone criteria progress"
+                aria-label="Chapter milestone criteria progress"
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={bossProgressPercent}
@@ -499,7 +499,7 @@ export function ProofModal({
                   : isWeekly
                   ? "Proof Summary (min 15 chars)"
                   : isPunishment
-                  ? "Accountability Trial Proof"
+                  ? "Recovery Step Proof: what did you complete?"
                   : "Concrete Proof: what did you actually do?"}
               </label>
               <span
@@ -671,7 +671,7 @@ export function ProofModal({
             >
               <CheckCircle2 className="h-4 w-4" />
               {isPunishment
-                ? "Complete Trial & Unlock"
+                ? "Complete Step & Unlock"
                 : isBoss
                 ? `Claim +${quest.xpReward} XP`
                 : `Claim +${quest.xpReward} XP`}

@@ -64,8 +64,8 @@ export function swearMorningOath(
         type: "oath_sworn",
         dayKey: state.currentDayKey,
         timestamp: nowIso,
-        title: "Morning Oath Sworn",
-        detail: "Today's mandatory Daily Quests are locked in until Midnight Judgment.",
+        title: "Daily Commitment Locked",
+        detail: "Today's daily quests are locked in until midnight.",
       },
     ],
   };
@@ -79,25 +79,25 @@ export function scheduleInnRest(
   if (state.innRestTokens <= 0) {
     return {
       state,
-      error: "You have no Inn Rest Tokens available. Earn 1 per 10 disciplined days.",
+      error: "You have no Planned Rest Days available. Earn 1 every 10 consistent days.",
     };
   }
   if (targetDayKey < state.currentDayKey) {
     return {
       state,
-      error: "Inn Rest Tokens must be activated in advance - never retroactively.",
+      error: "Planned Rest Days must be scheduled in advance—never for past days.",
     };
   }
   if (state.closedDayKey === targetDayKey) {
     return {
       state,
-      error: "Today is already closed. Schedule your Rest Shield for a future day.",
+      error: "Today is already closed. Schedule your Planned Rest Day for an upcoming day.",
     };
   }
   if (targetDayKey > addDaysToDayKey(state.currentDayKey, 7)) {
     return {
       state,
-      error: "You can only schedule a Rest Shield up to 7 days ahead.",
+      error: "You can only schedule a Planned Rest Day up to 7 days ahead.",
     };
   }
   if (
@@ -106,7 +106,7 @@ export function scheduleInnRest(
   ) {
     return {
       state,
-      error: `A Rest Shield is already scheduled for ${state.innRestScheduledForDayKey}. Only one can be active at a time.`,
+      error: `A Planned Rest Day is already scheduled for ${state.innRestScheduledForDayKey}. Only one can be active at a time.`,
     };
   }
 
@@ -115,8 +115,8 @@ export function scheduleInnRest(
     type: "inn_rest_used",
     dayKey: state.currentDayKey,
     timestamp: nowIso,
-    title: `Inn Rest Scheduled (${targetDayKey})`,
-    detail: "Decay and Midnight Penalties are frozen for this rest day.",
+    title: `Planned Rest Day Scheduled (${targetDayKey})`,
+    detail: "Skill decay and missed-day penalties are paused for this day.",
   };
 
   return {
@@ -144,7 +144,7 @@ export function addSideQuest(
     id: `q_side_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     type: "side",
     title: input.title.trim(),
-    description: input.description.trim() || "Optional side quest added at the Tavern board.",
+    description: input.description.trim() || "Optional extra task added for today.",
     skillId: input.skillId,
     xpReward: xpMap[input.difficulty],
     difficulty: input.difficulty,
@@ -176,7 +176,7 @@ export function completeQuest(
     return { state, events: [], error: "Quest is already completed." };
   }
   if (quest.status === "missed") {
-    return { state, events: [], error: "Missed quests are sealed after Midnight Judgment." };
+    return { state, events: [], error: "Missed quests are closed after midnight." };
   }
 
   // Real-time day lock & future-date guard for Daily Quests
@@ -206,7 +206,7 @@ export function completeQuest(
       state,
       events: [],
       error:
-        "Main & Boss Quest progression is locked! Complete your active Punishment Trial with proof first.",
+        "Chapter Milestone and Weekly Challenge progress is locked! Complete your active Missed-Day Recovery Step with proof first.",
     };
   }
 
@@ -221,7 +221,7 @@ export function completeQuest(
       return {
         state,
         events: [],
-        error: `Boss Quest requires all ${bossStatus.totalCount} criteria (${bossStatus.metCount}/${bossStatus.totalCount} met). Missing: ${missing?.label ?? "deliverable criteria"}.`,
+        error: `Chapter Milestone requires all ${bossStatus.totalCount} criteria (${bossStatus.metCount}/${bossStatus.totalCount} met). Missing: ${missing?.label ?? "deliverable criteria"}.`,
       };
     }
     bossCriteriaMet = bossStatus.metCount;
@@ -293,8 +293,8 @@ export function completeQuest(
       type: "punishment_cleared",
       dayKey: state.currentDayKey,
       timestamp: nowIso,
-      title: `Punishment Trial Cleared: ${quest.title}`,
-      detail: "Progression lock lifted. Main and Boss Quests are open once more.",
+      title: `Recovery Step Completed: ${quest.title}`,
+      detail: "Milestones unlocked. Chapter Milestone and Weekly Challenge quests are open again.",
       skillId: quest.skillId,
       xpDelta: quest.xpReward,
     });
@@ -306,7 +306,7 @@ export function completeQuest(
       type: "boss_defeated",
       dayKey: state.currentDayKey,
       timestamp: nowIso,
-      title: `Boss Defeated: ${quest.title}`,
+      title: `Chapter Milestone Completed: ${quest.title}`,
       detail: trimmedProof.slice(0, 140),
       skillId: quest.skillId,
       xpDelta: quest.xpReward,
@@ -360,8 +360,8 @@ export function completeQuest(
           type: "chapter_unlocked",
           dayKey: state.currentDayKey,
           timestamp: nowIso,
-          title: `Chapter ${nextIndex} Unlocked: ${unlocked?.title ?? "Next Arc"}`,
-          detail: "Defeating the Chapter Boss opened the next 90-day arc of your 5-year vision.",
+          title: `Chapter ${nextIndex} Unlocked: ${unlocked?.title ?? "Next Chapter"}`,
+          detail: "Completing your 90-day milestone opened the next chapter of your 5-year journey.",
         });
       }
     }
@@ -393,30 +393,30 @@ export function buildDefaultPunishmentQuest(
 ): Quest {
   const intensityLabel =
     boundaries.intensity === "spartan"
-      ? "Spartan"
+      ? "High Effort"
       : boundaries.intensity === "demanding"
-      ? "Demanding"
-      : "Focused";
+      ? "Focused"
+      : "Steady";
 
   const pool: Array<{ category: "focus" | "physical" | "social"; title: string; description: string }> = [
     {
       category: "focus",
-      title: `Trial of Unbroken Focus (${intensityLabel})`,
-      description: `Phone in another room. Complete one uninterrupted ${
+      title: `Uninterrupted Focus Recovery (${intensityLabel})`,
+      description: `Put your phone in another room and complete one uninterrupted ${
         boundaries.intensity === "spartan" ? "90" : boundaries.intensity === "demanding" ? "60" : "45"
-      }-minute deep work block dedicated strictly to ${missedSkillName}, then log exact output.`,
+      }-minute focus session on ${missedSkillName}, then write down what you finished.`,
     },
     {
       category: "physical",
-      title: `Trial of Iron Will (${intensityLabel})`,
-      description: `Step away from comfort: complete a ${
+      title: `Unplugged Movement & Review (${intensityLabel})`,
+      description: `Complete a ${
         boundaries.intensity === "spartan" ? "35" : boundaries.intensity === "demanding" ? "25" : "20"
-      }-minute brisk outdoor run or bodyweight circuit with zero headphones/scrolling, then review ${missedSkillName} for 15 minutes.`,
+      }-minute brisk outdoor walk, run, or bodyweight workout without headphones, then spend 15 minutes reviewing ${missedSkillName}.`,
     },
     {
       category: "social",
-      title: `Trial of the Guild Herald (${intensityLabel})`,
-      description: `Step out of your comfort zone: message one peer, mentor, or professor sharing a concrete question or piece of work related to ${missedSkillName} and ask for honest feedback.`,
+      title: `Accountability Check-In Message (${intensityLabel})`,
+      description: `Message a peer, friend, or mentor with one concrete update or question about ${missedSkillName} and ask for honest feedback.`,
     },
   ];
 
@@ -918,8 +918,8 @@ export function runMidnightJudgment(
           type: "inn_rest_earned",
           dayKey: judgedDayKey,
           timestamp: nowIso,
-          title: "Earned 1 Inn Rest Token!",
-          detail: "10 disciplined days rewarded with a rest shield for exams or sick days.",
+          title: "Earned 1 Planned Rest Day!",
+          detail: "10 consistent days earned you a Planned Rest Day for busy, travel, or sick days.",
         });
       }
     }
@@ -966,8 +966,8 @@ export function runMidnightJudgment(
         type: "punishment_issued",
         dayKey: judgedDayKey,
         timestamp: nowIso,
-        title: `Punishment Lock: ${punQuest.title}`,
-        detail: `Missed ${missedMandatory.length} mandatory daily quest(s). Main & Boss XP locked until trial is cleared.`,
+        title: `Recovery Step Assigned: ${punQuest.title}`,
+        detail: `Missed ${missedMandatory.length} daily quest(s). Milestone claims are paused until this recovery step is completed.`,
         skillId: punQuest.skillId,
       });
     }
@@ -981,7 +981,7 @@ export function runMidnightJudgment(
       (graceApplied
         ? "Day 1 grace - first day is penalty-free."
         : isInnRestDay
-        ? "Rested at the Inn."
+        ? "Took a Planned Rest Day."
         : "No check-in logged."),
     obstacleNote: reflection?.obstacleNote?.trim() || "None noted.",
     disciplineRating: Math.max(
@@ -1237,8 +1237,8 @@ function bulkSettleOverdueGap(
       type: "punishment_issued",
       dayKey: lastMissedDayKey,
       timestamp: nowIso,
-      title: `Punishment Lock: ${punQuest.title}`,
-      detail: `Returned after ${totalGapDays} overdue days. Main & Boss XP locked until trial is cleared.`,
+      title: `Recovery Step Assigned: ${punQuest.title}`,
+      detail: `Returned after ${totalGapDays} overdue days. Milestone claims are paused until this recovery step is completed.`,
       skillId: punQuest.skillId,
     });
   }
