@@ -17,7 +17,8 @@ import {
 } from "./decay";
 import { applySkillXp } from "./xp";
 import {
-  getBossCriteriaStatus,
+  parseMinutesFromTitle,
+  validateBossProof,
   validateDailyProof,
   validateWeeklyProof,
 } from "./calibration";
@@ -27,13 +28,15 @@ import {
   pruneRecentQuestEntries,
   selectRotatedQuestForSkill,
 } from "./questLibrary";
+import { getDictionary, interpolate, type Language } from "@/lib/i18n";
 
 export const INN_REST_TOKEN_CAP = 3;
 export const DAYS_PER_INN_REST_TOKEN = 10;
 
 export function swearMorningOath(
   state: CharacterState,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  lang: Language = "en"
 ): CharacterState {
   if (state.closedDayKey === state.currentDayKey) {
     return state;
@@ -42,6 +45,7 @@ export function swearMorningOath(
     return state;
   }
 
+  const dict = getDictionary(lang).engine.judgment;
   const updatedQuests = state.quests.map((q) => {
     if (
       q.type === "daily" &&
@@ -64,8 +68,8 @@ export function swearMorningOath(
         type: "oath_sworn",
         dayKey: state.currentDayKey,
         timestamp: nowIso,
-        title: "Daily Commitment Locked",
-        detail: "Today's daily quests are locked in until midnight.",
+        title: dict.oathTitle,
+        detail: dict.oathDetail,
       },
     ],
   };
@@ -74,30 +78,32 @@ export function swearMorningOath(
 export function scheduleInnRest(
   state: CharacterState,
   targetDayKey: string,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  lang: Language = "en"
 ): { state: CharacterState; error?: string } {
+  const dict = getDictionary(lang).engine.judgment;
   if (state.innRestTokens <= 0) {
     return {
       state,
-      error: "You have no Planned Rest Days available. Earn 1 every 10 consistent days.",
+      error: dict.noRestTokens,
     };
   }
   if (targetDayKey < state.currentDayKey) {
     return {
       state,
-      error: "Planned Rest Days must be scheduled in advance—never for past days.",
+      error: dict.restPastError,
     };
   }
   if (state.closedDayKey === targetDayKey) {
     return {
       state,
-      error: "Today is already closed. Schedule your Planned Rest Day for an upcoming day.",
+      error: dict.restClosedTodayError,
     };
   }
   if (targetDayKey > addDaysToDayKey(state.currentDayKey, 7)) {
     return {
       state,
-      error: "You can only schedule a Planned Rest Day up to 7 days ahead.",
+      error: dict.restTooFarError,
     };
   }
   if (
@@ -106,7 +112,9 @@ export function scheduleInnRest(
   ) {
     return {
       state,
-      error: `A Planned Rest Day is already scheduled for ${state.innRestScheduledForDayKey}. Only one can be active at a time.`,
+      error: interpolate(dict.restAlreadyScheduledError, {
+        dayKey: state.innRestScheduledForDayKey,
+      }),
     };
   }
 
@@ -115,8 +123,8 @@ export function scheduleInnRest(
     type: "inn_rest_used",
     dayKey: state.currentDayKey,
     timestamp: nowIso,
-    title: `Planned Rest Day Scheduled (${targetDayKey})`,
-    detail: "Skill decay and missed-day penalties are paused for this day.",
+    title: interpolate(dict.restScheduledTitle, { dayKey: targetDayKey }),
+    detail: dict.restScheduledDetail,
   };
 
   return {
@@ -137,21 +145,25 @@ export function addSideQuest(
     skillId: string;
     difficulty: "easy" | "medium" | "hard";
   },
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  lang: Language = "en"
 ): CharacterState {
+  const dict = getDictionary(lang).engine.judgment;
   const xpMap = { easy: 25, medium: 45, hard: 75 };
+  const trimmedTitle = input.title.trim();
   const quest: Quest = {
     id: `q_side_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     type: "side",
-    title: input.title.trim(),
-    description: input.description.trim() || "Optional extra task added for today.",
+    title: trimmedTitle,
+    description: input.description.trim() || dict.sideDefaultDescription,
     skillId: input.skillId,
     xpReward: xpMap[input.difficulty],
     difficulty: input.difficulty,
     status: "pending",
     dueDate: state.currentDayKey,
     chapterIndex: state.activeChapterIndex,
-    servesGoal: buildServesGoalLabel(state),
+    estimatedMinutes: parseMinutesFromTitle(trimmedTitle) ?? 25,
+    servesGoal: buildServesGoalLabel(state, lang),
     createdAt: nowIso,
   };
 
@@ -166,17 +178,19 @@ export function completeQuest(
   questId: string,
   proof: QuestProofInput,
   nowIso: string = new Date().toISOString(),
-  todayKey: string = getLocalDateKey()
+  todayKey: string = getLocalDateKey(),
+  lang: Language = "en"
 ): { state: CharacterState; events: LedgerEvent[]; error?: string } {
+  const dict = getDictionary(lang).engine.judgment;
   const quest = state.quests.find((q) => q.id === questId);
   if (!quest) {
-    return { state, events: [], error: "Quest not found." };
+    return { state, events: [], error: dict.questNotFound };
   }
   if (quest.status === "completed") {
-    return { state, events: [], error: "Quest is already completed." };
+    return { state, events: [], error: dict.questAlreadyCompleted };
   }
   if (quest.status === "missed") {
-    return { state, events: [], error: "Missed quests are closed after midnight." };
+    return { state, events: [], error: dict.questMissedClosed };
   }
 
   // Real-time day lock & future-date guard for Daily Quests
@@ -184,7 +198,7 @@ export function completeQuest(
     return {
       state,
       events: [],
-      error: `Cannot complete a future daily quest (${quest.dueDate}) before its scheduled date.`,
+      error: interpolate(dict.questFutureError, { dueDate: quest.dueDate }),
     };
   }
   if (
@@ -196,7 +210,9 @@ export function completeQuest(
     return {
       state,
       events: [],
-      error: `Day ${state.closedDayKey} is already closed. Wait until local midnight to log tomorrow's quests.`,
+      error: interpolate(dict.questDayClosedError, {
+        closedDayKey: state.closedDayKey ?? todayKey,
+      }),
     };
   }
 
@@ -205,8 +221,7 @@ export function completeQuest(
     return {
       state,
       events: [],
-      error:
-        "Chapter Milestone and Weekly Challenge progress is locked! Complete your active Missed-Day Recovery Step with proof first.",
+      error: dict.punishmentLockError,
     };
   }
 
@@ -215,19 +230,18 @@ export function completeQuest(
   let bossCriteriaTotal: number | undefined;
 
   if (quest.type === "boss") {
-    const bossStatus = getBossCriteriaStatus(state, quest, proof);
-    if (!bossStatus.allMet) {
-      const missing = bossStatus.criteria.find((c) => !c.met);
+    const bossCheck = validateBossProof(state, quest, proof, lang);
+    if (!bossCheck.valid) {
       return {
         state,
         events: [],
-        error: `Chapter Milestone requires all ${bossStatus.totalCount} criteria (${bossStatus.metCount}/${bossStatus.totalCount} met). Missing: ${missing?.label ?? "deliverable criteria"}.`,
+        error: bossCheck.error,
       };
     }
-    bossCriteriaMet = bossStatus.metCount;
-    bossCriteriaTotal = bossStatus.totalCount;
+    bossCriteriaMet = bossCheck.status.metCount;
+    bossCriteriaTotal = bossCheck.status.totalCount;
   } else if (quest.type === "weekly") {
-    const weeklyCheck = validateWeeklyProof(state, quest, proof);
+    const weeklyCheck = validateWeeklyProof(state, quest, proof, lang);
     if (!weeklyCheck.valid) {
       return {
         state,
@@ -236,7 +250,7 @@ export function completeQuest(
       };
     }
   } else {
-    const dailyCheck = validateDailyProof(trimmedProof);
+    const dailyCheck = validateDailyProof(trimmedProof, lang);
     if (!dailyCheck.valid) {
       return {
         state,
@@ -293,8 +307,8 @@ export function completeQuest(
       type: "punishment_cleared",
       dayKey: state.currentDayKey,
       timestamp: nowIso,
-      title: `Recovery Step Completed: ${quest.title}`,
-      detail: "Milestones unlocked. Chapter Milestone and Weekly Challenge quests are open again.",
+      title: interpolate(dict.recoveryClearedTitle, { title: quest.title }),
+      detail: dict.recoveryClearedDetail,
       skillId: quest.skillId,
       xpDelta: quest.xpReward,
     });
@@ -306,7 +320,7 @@ export function completeQuest(
       type: "boss_defeated",
       dayKey: state.currentDayKey,
       timestamp: nowIso,
-      title: `Chapter Milestone Completed: ${quest.title}`,
+      title: interpolate(dict.bossDefeatedTitle, { title: quest.title }),
       detail: trimmedProof.slice(0, 140),
       skillId: quest.skillId,
       xpDelta: quest.xpReward,
@@ -342,7 +356,7 @@ export function completeQuest(
           if (!dailyTemplates.some((t) => t.skillId === s.id)) {
             addedTemplates.push({
               id: `tpl_auto_${s.id}`,
-              title: `25m ${s.name} practice`,
+              title: interpolate(dict.autoTemplateTitle, { skillName: s.name }),
               description: s.description,
               skillId: s.id,
               xpReward: 40,
@@ -360,8 +374,11 @@ export function completeQuest(
           type: "chapter_unlocked",
           dayKey: state.currentDayKey,
           timestamp: nowIso,
-          title: `Chapter ${nextIndex} Unlocked: ${unlocked?.title ?? "Next Chapter"}`,
-          detail: "Completing your 90-day milestone opened the next chapter of your 5-year journey.",
+          title: interpolate(dict.chapterUnlockedTitle, {
+            index: nextIndex,
+            title: unlocked?.title ?? dict.chapterUnlockedFallback,
+          }),
+          detail: dict.chapterUnlockedDetail,
         });
       }
     }
@@ -389,34 +406,39 @@ export function buildDefaultPunishmentQuest(
   missedSkillId: string,
   dayKey: string,
   chapterIndex: number,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  lang: Language = "en"
 ): Quest {
-  const intensityLabel =
-    boundaries.intensity === "spartan"
-      ? "High Effort"
-      : boundaries.intensity === "demanding"
-      ? "Focused"
-      : "Steady";
+  const dict = getDictionary(lang).engine.judgment;
+  const intensityLabel = dict.punishmentIntensity[boundaries.intensity];
+  const focusMinutes =
+    boundaries.intensity === "spartan" ? 90 : boundaries.intensity === "demanding" ? 60 : 45;
+  const physicalMinutes =
+    boundaries.intensity === "spartan" ? 35 : boundaries.intensity === "demanding" ? 25 : 20;
 
   const pool: Array<{ category: "focus" | "physical" | "social"; title: string; description: string }> = [
     {
       category: "focus",
-      title: `Uninterrupted Focus Recovery (${intensityLabel})`,
-      description: `Put your phone in another room and complete one uninterrupted ${
-        boundaries.intensity === "spartan" ? "90" : boundaries.intensity === "demanding" ? "60" : "45"
-      }-minute focus session on ${missedSkillName}, then write down what you finished.`,
+      title: interpolate(dict.punishmentFocusTitle, { intensity: intensityLabel }),
+      description: interpolate(dict.punishmentFocusDesc, {
+        minutes: focusMinutes,
+        skillName: missedSkillName,
+      }),
     },
     {
       category: "physical",
-      title: `Unplugged Movement & Review (${intensityLabel})`,
-      description: `Complete a ${
-        boundaries.intensity === "spartan" ? "35" : boundaries.intensity === "demanding" ? "25" : "20"
-      }-minute brisk outdoor walk, run, or bodyweight workout without headphones, then spend 15 minutes reviewing ${missedSkillName}.`,
+      title: interpolate(dict.punishmentPhysicalTitle, { intensity: intensityLabel }),
+      description: interpolate(dict.punishmentPhysicalDesc, {
+        minutes: physicalMinutes,
+        skillName: missedSkillName,
+      }),
     },
     {
       category: "social",
-      title: `Accountability Check-In Message (${intensityLabel})`,
-      description: `Message a peer, friend, or mentor with one concrete update or question about ${missedSkillName} and ask for honest feedback.`,
+      title: interpolate(dict.punishmentSocialTitle, { intensity: intensityLabel }),
+      description: interpolate(dict.punishmentSocialDesc, {
+        skillName: missedSkillName,
+      }),
     },
   ];
 
@@ -448,7 +470,8 @@ export function buildDefaultPunishmentQuest(
 export function spawnDailyQuestsForDay(
   state: CharacterState,
   targetDayKey: string,
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  lang: Language = "en"
 ): { quests: Quest[]; recentQuestIds: Record<string, RecentQuestEntry[]> } {
   const existingSkillIds = new Set(
     state.quests
@@ -489,7 +512,7 @@ export function spawnDailyQuestsForDay(
         skill,
         targetDayKey,
         usedTodayTemplateIds,
-        { nowIso }
+        { nowIso, lang }
       );
       newQuests.push(rotated);
 
@@ -515,6 +538,7 @@ export function spawnDailyQuestsForDay(
         };
       }
     } else {
+      const fallbackMinutes = parseMinutesFromTitle(tpl.title) ?? 25;
       newQuests.push({
         id: `q_day_${targetDayKey}_${tpl.id}`,
         templateId: tpl.id,
@@ -527,7 +551,9 @@ export function spawnDailyQuestsForDay(
         status: "pending",
         dueDate: targetDayKey,
         chapterIndex: tpl.chapterIndex,
-        servesGoal: buildServesGoalLabel(state),
+        estimatedMinutes: fallbackMinutes,
+        baseEstimatedMinutes: fallbackMinutes,
+        servesGoal: buildServesGoalLabel(state, lang),
         createdAt: nowIso,
       });
     }
@@ -547,40 +573,42 @@ export function rerollDailyQuest(
   state: CharacterState,
   questId: string,
   todayKey: string = getLocalDateKey(),
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  lang: Language = "en"
 ): { state: CharacterState; error?: string } {
+  const dict = getDictionary(lang).engine.judgment;
   if (state.closedDayKey === todayKey) {
     return {
       state,
-      error: "Today is already closed. Quests cannot be rerolled after closing the day.",
+      error: dict.rerollClosedError,
     };
   }
 
   const quest = state.quests.find((q) => q.id === questId);
   if (!quest) {
-    return { state, error: "Quest not found." };
+    return { state, error: dict.questNotFound };
   }
   if (quest.type !== "daily") {
-    return { state, error: "Only daily quests can be rerolled." };
+    return { state, error: dict.rerollDailyOnlyError };
   }
   if (quest.dueDate !== todayKey) {
-    return { state, error: "Only today's daily quests can be rerolled." };
+    return { state, error: dict.rerollTodayOnlyError };
   }
   if (quest.status === "completed" || quest.status === "missed") {
-    return { state, error: "Completed or missed quests cannot be rerolled." };
+    return { state, error: dict.rerollStatusError };
   }
 
   const rerolledToday = state.rerollsUsedByDay?.[todayKey] ?? [];
   if (quest.rerolled || rerolledToday.includes(quest.id)) {
     return {
       state,
-      error: "This quest has already been rerolled today (limit: 1 reroll per quest per day).",
+      error: dict.rerollLimitError,
     };
   }
 
   const skill = state.skills.find((s) => s.id === quest.skillId);
   if (!skill) {
-    return { state, error: "Skill not found for quest." };
+    return { state, error: dict.rerollSkillNotFound };
   }
 
   const excludeTemplateIds = state.quests
@@ -596,6 +624,7 @@ export function rerollDailyQuest(
       avoidMechanic: quest.mechanic,
       preferredTier: quest.tier,
       nowIso,
+      lang,
     }
   );
 
@@ -723,7 +752,8 @@ function pruneStaleQuests(quests: Quest[], referenceDayKey: string): Quest[] {
  */
 function advanceClosedDayToNext(
   state: CharacterState,
-  nowIso: string
+  nowIso: string,
+  lang: Language = "en"
 ): CharacterState {
   const nextDayKey = addDaysToDayKey(state.currentDayKey, 1);
   let quests = rollWeeklyQuests(state.quests, nextDayKey, nowIso);
@@ -737,7 +767,7 @@ function advanceClosedDayToNext(
     quests,
   };
 
-  const spawned = spawnDailyQuestsForDay(advancedBase, nextDayKey, nowIso);
+  const spawned = spawnDailyQuestsForDay(advancedBase, nextDayKey, nowIso, lang);
   return {
     ...advancedBase,
     recentQuestIds: spawned.recentQuestIds,
@@ -754,6 +784,8 @@ export interface JudgmentOptions {
   advanceDay?: boolean;
   /** Explicit local today date key (defaults to getLocalDateKey()). */
   todayKey?: string;
+  /** Language for generated quest/event messages (defaults to "en"). */
+  lang?: Language;
 }
 
 function buildEmptySummary(judgedDayKey: string, state: CharacterState): JudgmentSummary {
@@ -794,6 +826,8 @@ export function runMidnightJudgment(
   nowIso: string = new Date().toISOString(),
   options: JudgmentOptions = {}
 ): { state: CharacterState; summary: JudgmentSummary; error?: string } {
+  const lang: Language = options.lang ?? "en";
+  const dict = getDictionary(lang).engine.judgment;
   const judgedDayKey = state.currentDayKey;
   const realTodayKey = options.todayKey ?? getLocalDateKey();
   const shouldAdvance = options.advanceDay === true || options.realTimeLock === false;
@@ -802,7 +836,10 @@ export function runMidnightJudgment(
     return {
       state,
       summary: buildEmptySummary(judgedDayKey, state),
-      error: `Cannot close future day ${judgedDayKey} before ${realTodayKey}.`,
+      error: interpolate(dict.closeFutureError, {
+        judgedDayKey,
+        todayKey: realTodayKey,
+      }),
     };
   }
 
@@ -810,7 +847,7 @@ export function runMidnightJudgment(
     return {
       state,
       summary: buildEmptySummary(judgedDayKey, state),
-      error: `Day ${judgedDayKey} is already closed. Wait until local midnight to begin tomorrow.`,
+      error: interpolate(dict.closeAlreadyClosedError, { judgedDayKey }),
     };
   }
 
@@ -918,8 +955,8 @@ export function runMidnightJudgment(
           type: "inn_rest_earned",
           dayKey: judgedDayKey,
           timestamp: nowIso,
-          title: "Earned 1 Planned Rest Day!",
-          detail: "10 consistent days earned you a Planned Rest Day for busy, travel, or sick days.",
+          title: dict.restEarnedTitle,
+          detail: dict.restEarnedDetail,
         });
       }
     }
@@ -948,11 +985,12 @@ export function runMidnightJudgment(
           }
         : buildDefaultPunishmentQuest(
             state.comfortBoundaries,
-            missedSkill?.name ?? "your core craft",
+            missedSkill?.name ?? dict.defaultCoreCraft,
             missedSkill?.id ?? primaryMissed.skillId,
             judgedDayKey,
             state.activeChapterIndex,
-            nowIso
+            nowIso,
+            lang
           );
 
       updatedQuests = [punQuest, ...updatedQuests];
@@ -966,8 +1004,8 @@ export function runMidnightJudgment(
         type: "punishment_issued",
         dayKey: judgedDayKey,
         timestamp: nowIso,
-        title: `Recovery Step Assigned: ${punQuest.title}`,
-        detail: `Missed ${missedMandatory.length} daily quest(s). Milestone claims are paused until this recovery step is completed.`,
+        title: interpolate(dict.recoveryIssuedTitle, { title: punQuest.title }),
+        detail: interpolate(dict.recoveryIssuedDetail, { count: missedMandatory.length }),
         skillId: punQuest.skillId,
       });
     }
@@ -979,11 +1017,11 @@ export function runMidnightJudgment(
     winNote:
       reflection?.winNote?.trim() ||
       (graceApplied
-        ? "Day 1 grace - first day is penalty-free."
+        ? dict.day1GraceNote
         : isInnRestDay
-        ? "Took a Planned Rest Day."
-        : "No check-in logged."),
-    obstacleNote: reflection?.obstacleNote?.trim() || "None noted.",
+        ? dict.restDayNote
+        : dict.noCheckInNote),
+    obstacleNote: reflection?.obstacleNote?.trim() || dict.noObstacleNote,
     disciplineRating: Math.max(
       1,
       Math.min(5, reflection?.disciplineRating ?? (dayStatus === "disciplined" ? 5 : 2))
@@ -1029,7 +1067,7 @@ export function runMidnightJudgment(
       events: capEvents([...state.events, ...newEvents]),
     };
 
-    const spawnedNext = spawnDailyQuestsForDay(nextStateBase, nextDayKey, nowIso);
+    const spawnedNext = spawnDailyQuestsForDay(nextStateBase, nextDayKey, nowIso, lang);
     finalState = {
       ...nextStateBase,
       recentQuestIds: spawnedNext.recentQuestIds,
@@ -1086,8 +1124,10 @@ export function runMidnightJudgment(
 function bulkSettleOverdueGap(
   state: CharacterState,
   todayKey: string,
-  nowIso: string
+  nowIso: string,
+  lang: Language = "en"
 ): { state: CharacterState; summaries: JudgmentSummary[] } {
+  const dict = getDictionary(lang).engine.judgment;
   let current = state;
   const summaries: JudgmentSummary[] = [];
 
@@ -1101,6 +1141,7 @@ function bulkSettleOverdueGap(
       grace: true,
       advanceDay: true,
       todayKey,
+      lang,
     });
     current = day1Result.state;
     summaries.push(day1Result.summary);
@@ -1221,11 +1262,12 @@ function bulkSettleOverdueGap(
       simulatedSkills.find((s) => s.id === primaryTpl.skillId) ?? simulatedSkills[0];
     const punQuest = buildDefaultPunishmentQuest(
       current.comfortBoundaries,
-      missedSkill?.name ?? "your core craft",
+      missedSkill?.name ?? dict.defaultCoreCraft,
       missedSkill?.id ?? primaryTpl.skillId,
       lastMissedDayKey,
       current.activeChapterIndex,
-      nowIso
+      nowIso,
+      lang
     );
     updatedQuests = [punQuest, ...updatedQuests];
     punishmentLocked = true;
@@ -1237,8 +1279,8 @@ function bulkSettleOverdueGap(
       type: "punishment_issued",
       dayKey: lastMissedDayKey,
       timestamp: nowIso,
-      title: `Recovery Step Assigned: ${punQuest.title}`,
-      detail: `Returned after ${totalGapDays} overdue days. Milestone claims are paused until this recovery step is completed.`,
+      title: interpolate(dict.recoveryIssuedTitle, { title: punQuest.title }),
+      detail: interpolate(dict.recoveryBulkDetail, { days: totalGapDays }),
       skillId: punQuest.skillId,
     });
   }
@@ -1266,7 +1308,7 @@ function bulkSettleOverdueGap(
     events: capEvents([...current.events, ...newEvents]),
   };
 
-  const spawnedToday = spawnDailyQuestsForDay(nextStateBase, todayKey, nowIso);
+  const spawnedToday = spawnDailyQuestsForDay(nextStateBase, todayKey, nowIso, lang);
   const finalState: CharacterState = {
     ...nextStateBase,
     recentQuestIds: spawnedToday.recentQuestIds,
@@ -1303,14 +1345,15 @@ export function settleOverdueDays(
   state: CharacterState,
   todayKey: string,
   nowIso: string = new Date().toISOString(),
-  maxDays: number = 120
+  maxDays: number = 120,
+  lang: Language = "en"
 ): { state: CharacterState; summaries: JudgmentSummary[] } {
   if (state.currentDayKey >= todayKey) {
     return { state, summaries: [] };
   }
 
   if (daysBetweenDayKeys(state.currentDayKey, todayKey) > maxDays) {
-    return bulkSettleOverdueGap(state, todayKey, nowIso);
+    return bulkSettleOverdueGap(state, todayKey, nowIso, lang);
   }
 
   let current = state;
@@ -1319,7 +1362,7 @@ export function settleOverdueDays(
 
   while (current.currentDayKey < todayKey && guard < maxDays) {
     if (current.closedDayKey === current.currentDayKey) {
-      current = advanceClosedDayToNext(current, nowIso);
+      current = advanceClosedDayToNext(current, nowIso, lang);
       guard += 1;
       continue;
     }
@@ -1329,6 +1372,7 @@ export function settleOverdueDays(
       grace: isFirstDay,
       advanceDay: true,
       todayKey,
+      lang,
     });
     current = result.state;
     summaries.push(result.summary);
@@ -1347,7 +1391,8 @@ export function settleOverdueDays(
 export function reconcileToToday(
   state: CharacterState,
   todayKey: string = getLocalDateKey(),
-  nowIso: string = new Date().toISOString()
+  nowIso: string = new Date().toISOString(),
+  lang: Language = "en"
 ): { state: CharacterState; changed: boolean; summaries: JudgmentSummary[] } {
   // Case 1: Stale future state from pre-lock bug -> clamp safely back to todayKey
   if (state.currentDayKey > todayKey) {
@@ -1369,7 +1414,7 @@ export function reconcileToToday(
     };
 
     if (closedDayKey !== todayKey) {
-      const spawned = spawnDailyQuestsForDay(clamped, todayKey, nowIso);
+      const spawned = spawnDailyQuestsForDay(clamped, todayKey, nowIso, lang);
       if (spawned.quests.length > 0) {
         clamped = {
           ...clamped,
@@ -1388,11 +1433,11 @@ export function reconcileToToday(
     const summaries: JudgmentSummary[] = [];
 
     if (current.closedDayKey === current.currentDayKey) {
-      current = advanceClosedDayToNext(current, nowIso);
+      current = advanceClosedDayToNext(current, nowIso, lang);
     }
 
     if (current.currentDayKey < todayKey) {
-      const settled = settleOverdueDays(current, todayKey, nowIso);
+      const settled = settleOverdueDays(current, todayKey, nowIso, 120, lang);
       current = settled.state;
       summaries.push(...settled.summaries);
     }
@@ -1402,7 +1447,7 @@ export function reconcileToToday(
     }
 
     if (current.currentDayKey === todayKey && current.closedDayKey !== todayKey) {
-      const spawned = spawnDailyQuestsForDay(current, todayKey, nowIso);
+      const spawned = spawnDailyQuestsForDay(current, todayKey, nowIso, lang);
       if (spawned.quests.length > 0) {
         current = {
           ...current,
@@ -1446,7 +1491,7 @@ export function reconcileToToday(
       (t) => t.chapterIndex <= current.activeChapterIndex
     );
     if (!hasTodayDailies && hasActiveTemplates) {
-      const spawned = spawnDailyQuestsForDay(current, todayKey, nowIso);
+      const spawned = spawnDailyQuestsForDay(current, todayKey, nowIso, lang);
       if (spawned.quests.length > 0) {
         current = {
           ...current,
@@ -1460,3 +1505,6 @@ export function reconcileToToday(
 
   return { state: current, changed, summaries: [] };
 }
+
+export const selectDailyQuestsForDay = spawnDailyQuestsForDay;
+export const rerollQuestForDay = rerollDailyQuest;

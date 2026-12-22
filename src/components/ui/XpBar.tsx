@@ -1,5 +1,8 @@
+"use client";
+
 import React from "react";
 import type { SkillStatus } from "@/lib/engine";
+import { useLanguage } from "@/components/providers/PreferencesProvider";
 
 interface XpBarProps {
   current: number;
@@ -52,31 +55,33 @@ export const SkillStatusBadge = React.memo(function SkillStatusBadge({
 }: {
   status: SkillStatus;
 }) {
+  const { dict } = useLanguage();
+
   if (status === "thriving") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-verdant/35 bg-verdant/10 px-2 py-0.5 text-[11px] font-medium text-[#8ad195]">
+      <span className="inline-flex items-center gap-1 rounded-full border border-verdant/35 bg-verdant/10 px-2 py-0.5 text-[11px] font-medium text-verdant">
         <span className="h-1.5 w-1.5 rounded-full bg-verdant" />
-        Thriving
+        {dict.engine.skillStatus.thriving}
       </span>
     );
   }
   if (status === "steady") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-gold/25 bg-gold/10 px-2 py-0.5 text-[11px] font-medium text-parchment/80">
-        Steady
+      <span className="inline-flex items-center gap-1 rounded-full border border-gold/30 bg-gold/10 px-2 py-0.5 text-[11px] font-medium text-parchment/85">
+        {dict.engine.skillStatus.steady}
       </span>
     );
   }
   if (status === "rusty") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-amber-lantern/45 bg-amber-lantern/15 px-2 py-0.5 text-[11px] font-medium text-amber-lantern">
-        Needs Practice Soon
+      <span className="inline-flex items-center gap-1 rounded-full border border-amber-lantern/45 bg-amber-lantern/12 px-2 py-0.5 text-[11px] font-medium text-amber-lantern">
+        {dict.engine.skillStatus.rusty}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-crimson/55 bg-crimson/20 px-2 py-0.5 text-[11px] font-medium text-[#ff937d]">
-      Losing XP
+    <span className="inline-flex items-center gap-1 rounded-full border border-crimson/45 bg-crimson/12 px-2 py-0.5 text-[11px] font-medium text-crimson">
+      {dict.engine.skillStatus.decaying}
     </span>
   );
 });

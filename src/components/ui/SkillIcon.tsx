@@ -39,7 +39,7 @@ export function SkillIcon({
     return <Icon className={className} />;
   }
   return (
-    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gold/30 bg-[#171310] text-amber-lantern shadow-[inset_0_1px_0_rgba(255,232,185,0.12),inset_0_0_10px_rgba(0,0,0,0.6)]">
+    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gold/30 bg-tavern-walnut text-amber-lantern shadow-xs">
       <Icon className={className} />
     </span>
   );

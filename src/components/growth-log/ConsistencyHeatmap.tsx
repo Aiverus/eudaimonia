@@ -2,23 +2,15 @@
 
 import React, { useState } from "react";
 import type { HeatmapCell } from "@/lib/engine";
+import { useLanguage } from "@/components/providers/PreferencesProvider";
 
 const CELL_STYLES: Record<HeatmapCell["status"], string> = {
   disciplined: "bg-verdant/85 border-verdant",
-  partial: "bg-amber-lantern/70 border-amber-lantern/80",
+  partial: "bg-amber-lantern/75 border-amber-lantern/85",
   missed: "bg-crimson/80 border-crimson",
-  inn_rest: "bg-[#637fa8]/75 border-[#87a8d6]/70",
+  inn_rest: "bg-[#5a79a6]/85 border-[#48658f]/90",
   today: "bg-amber-lantern/20 border-amber-lantern ring-1 ring-amber-lantern/70",
-  empty: "bg-[#17120e] border-gold/12",
-};
-
-const STATUS_LABEL: Record<HeatmapCell["status"], string> = {
-  disciplined: "All Quests Completed",
-  partial: "Partial Day",
-  missed: "Missed Day",
-  inn_rest: "Planned Rest Day",
-  today: "Active Today",
-  empty: "Before Journey / No Check-In",
+  empty: "bg-tavern-walnut/65 border-tavern-border",
 };
 
 export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
@@ -26,6 +18,7 @@ export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
 }: {
   cells: HeatmapCell[];
 }) {
+  const { dict, interpolate } = useLanguage();
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(
     () => (cells.find((c) => c.status !== "empty") ?? cells[cells.length - 1])?.dayKey ?? null
   );
@@ -41,7 +34,8 @@ export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
       <div className="grid grid-cols-14 gap-1.5 sm:gap-2">
         {cells.map((cell) => {
           const isSelected = selected?.dayKey === cell.dayKey;
-          const cellLabel = `${cell.dayKey}: ${STATUS_LABEL[cell.status]}`;
+          const statusLabel = dict.heatmap.status[cell.status];
+          const cellLabel = `${cell.dayKey}: ${statusLabel}`;
           return (
             <button
               key={cell.dayKey}
@@ -61,36 +55,38 @@ export const ConsistencyHeatmap = React.memo(function ConsistencyHeatmap({
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-ash">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-verdant/85" /> Completed
+          <span className="h-2.5 w-2.5 rounded-xs bg-verdant/85" /> {dict.heatmap.legend.completed}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-amber-lantern/70" /> Partial
+          <span className="h-2.5 w-2.5 rounded-xs bg-amber-lantern/75" /> {dict.heatmap.legend.partial}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-crimson/80" /> Missed
+          <span className="h-2.5 w-2.5 rounded-xs bg-crimson/80" /> {dict.heatmap.legend.missed}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-[#637fa8]/75" /> Planned Rest
+          <span className="h-2.5 w-2.5 rounded-xs bg-[#5a79a6]/85 border border-[#48658f]/70" /> {dict.heatmap.legend.plannedRest}
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-xs border border-amber-lantern bg-amber-lantern/20" />{" "}
-          Today
+          {dict.heatmap.legend.today}
         </span>
       </div>
 
       {/* Selected Day Inspector */}
       {selected && (
-        <div className="rounded-lg border border-gold/20 bg-[#15110e] p-3 text-xs">
+        <div className="rounded-lg border border-tavern-border bg-tavern-walnut/50 p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono-num font-semibold text-parchment">{selected.dayKey}</span>
-            <span className="text-gold">{STATUS_LABEL[selected.status]}</span>
+            <span className="text-gold">{dict.heatmap.status[selected.status]}</span>
           </div>
           {selected.status !== "empty" && selected.status !== "today" && (
             <div className="mt-1.5 flex flex-wrap gap-3 text-[11px]">
-              <span className="font-mono-num text-verdant">+{selected.xpEarned} XP earned</span>
+              <span className="font-mono-num text-verdant">
+                {interpolate(dict.heatmap.xpEarned, { xp: selected.xpEarned })}
+              </span>
               {selected.xpDecayed > 0 && (
-                <span className="font-mono-num text-[#ff937d]">
-                  -{selected.xpDecayed} XP decayed
+                <span className="font-mono-num text-crimson">
+                  {interpolate(dict.heatmap.xpDecayed, { xp: selected.xpDecayed })}
                 </span>
               )}
             </div>

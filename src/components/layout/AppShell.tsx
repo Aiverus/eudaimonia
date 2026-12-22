@@ -16,20 +16,18 @@ import {
   X,
 } from "lucide-react";
 import { useGame } from "@/components/providers/GameProvider";
+import { useLanguage, useTheme } from "@/components/providers/PreferencesProvider";
 import { getOverallCharacterLevel } from "@/lib/engine";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import { PreferenceControls } from "@/components/ui/PreferenceControls";
 import { AuthSyncPanel } from "@/components/auth/AuthSyncPanel";
-
-const NAV_ITEMS = [
-  { href: "/tavern", label: "Today", icon: CheckSquare },
-  { href: "/tree", label: "5-Year Path", icon: Compass },
-  { href: "/log", label: "Insights", icon: Sparkles },
-];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { resolvedTheme } = useTheme();
+  const { dict, interpolate } = useLanguage();
   const {
     state,
     hydrated,
@@ -46,6 +44,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [retryingSync, setRetryingSync] = useState(false);
+
+  const isLight = resolvedTheme === "light";
+  const amberCtaText = isLight ? "text-[#FFFDF9]" : "text-[#14100b]";
+
+  const navItems = [
+    { href: "/tavern", label: dict.nav.today, icon: CheckSquare },
+    { href: "/tree", label: dict.nav.fiveYearPath, icon: Compass },
+    { href: "/log", label: dict.nav.insights, icon: Sparkles },
+  ];
 
   useEffect(() => {
     if (hydrated && justAuthenticatedFromCallback && state) {
@@ -70,25 +77,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const accountModal = showAccountModal ? (
     <ModalPortal
       onClose={closeAccountModal}
-      ariaLabel="Account and Sync Settings"
+      ariaLabel={dict.nav.accountModalAria}
     >
       <TavernCard variant="elevated" className="my-auto w-full max-w-md p-6">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="font-display text-lg font-semibold text-parchment">
-              Account &amp; Sync
+              {dict.nav.accountModalTitle}
             </h2>
             <p className="mt-1 text-xs text-ash">
               {cloudEmail
-                ? `Synced as ${cloudEmail}`
-                : "Saved locally in Guest Mode. Sync anytime."}
+                ? interpolate(dict.nav.syncedAs, { email: cloudEmail })
+                : dict.nav.guestSyncHint}
             </p>
           </div>
           <button
             type="button"
-            aria-label="Close settings"
+            aria-label={dict.nav.closeSettingsAria}
             onClick={closeAccountModal}
-            className="rounded-lg p-1 text-ash hover:bg-white/5 hover:text-parchment"
+            className="rounded-lg p-1 text-ash transition-colors hover:bg-parchment/5 hover:text-parchment"
           >
             <X className="h-4 w-4" />
           </button>
@@ -104,8 +111,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {confirmingReset ? (
               <div className="space-y-3 rounded-xl border border-crimson/35 bg-crimson/10 p-3.5">
-                <p className="text-xs leading-relaxed text-[#ffb09e]">
-                  Are you sure? This erases your current journey, skills, and logs.
+                <p className="text-xs leading-relaxed text-crimson">
+                  {dict.nav.resetConfirmPrompt}
                 </p>
                 <div className="flex items-center justify-end gap-2">
                   <button
@@ -114,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     onClick={() => setConfirmingReset(false)}
                     className="rounded-xl px-3 py-1.5 text-xs text-ash hover:text-parchment disabled:opacity-50"
                   >
-                    Cancel
+                    {dict.common.cancel}
                   </button>
                   <button
                     type="button"
@@ -129,10 +136,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         setResetting(false);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#d95b43] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-crimson px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    {resetting ? "Resetting..." : "Confirm Reset"}
+                    {resetting ? dict.nav.resetting : dict.nav.resetConfirmAction}
                   </button>
                 </div>
               </div>
@@ -141,17 +148,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setConfirmingReset(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-crimson/35 bg-crimson/10 px-3.5 py-2 text-xs font-medium text-[#ff9b87] hover:bg-crimson/20"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-crimson/35 bg-crimson/10 px-3.5 py-2 text-xs font-medium text-crimson transition-colors hover:bg-crimson/20"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Reset &amp; Rebuild Vision
+                  {dict.nav.resetButton}
                 </button>
                 <button
                   type="button"
                   onClick={closeAccountModal}
                   className="rounded-xl px-3.5 py-2 text-xs text-ash hover:text-parchment"
                 >
-                  Close
+                  {dict.common.close}
                 </button>
               </div>
             )}
@@ -163,15 +170,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!hydrated) {
     return (
-      <div className="relative z-10 flex h-dvh items-center justify-center">
+      <div className="relative z-10 flex h-dvh items-center justify-center bg-tavern-bg">
         <div className="flex flex-col items-center gap-3 text-ash">
           <img
             src="/brand/logo-hearth-laurel.jpg"
-            alt="Eudaimonia"
-            className="h-12 w-12 rounded-xl border border-white/15"
+            alt={dict.common.appName}
+            className="h-12 w-12 rounded-xl border border-tavern-border"
           />
           <p className="text-xs font-medium tracking-wider uppercase text-ash">
-            Loading your path...
+            {dict.common.loading}
           </p>
         </div>
       </div>
@@ -180,24 +187,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!state) {
     return (
-      <div className="relative z-10 flex h-dvh items-center justify-center p-4">
+      <div className="relative z-10 flex h-dvh items-center justify-center bg-tavern-bg p-4">
+        <div className="fixed top-4 right-4 z-20">
+          <PreferenceControls variant="topbar" />
+        </div>
+
         <TavernCard variant="elevated" className="w-full max-w-md p-7 text-center">
           <img
             src="/brand/logo-hearth-laurel.jpg"
-            alt="Eudaimonia"
-            className="mx-auto mb-4 h-14 w-14 rounded-xl border border-white/15"
+            alt={dict.common.appName}
+            className="mx-auto mb-4 h-14 w-14 rounded-xl border border-tavern-border"
           />
           <h1 className="font-display text-xl font-semibold text-parchment">
-            Start with your 5-year vision
+            {dict.nav.noCharacterTitle}
           </h1>
           <p className="mt-2 text-sm text-ash">
-            Answer 2 quick questions to build your daily focus system.
+            {dict.nav.noCharacterSubtitle}
           </p>
 
           {storageError && (
             <div
               role="status"
-              className="mt-4 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-left text-xs text-[#ffb09e]"
+              className="mt-4 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-left text-xs text-crimson"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2">
@@ -207,8 +218,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={clearStorageError}
-                  aria-label="Dismiss storage warning"
-                  className="rounded-md p-0.5 text-[#ffb09e]/80 hover:bg-white/10 hover:text-parchment"
+                  aria-label={dict.nav.dismissStorageWarningAria}
+                  className="rounded-md p-0.5 text-crimson/80 hover:bg-parchment/10 hover:text-parchment"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -218,13 +229,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={handleRetrySync}
                   disabled={retryingSync}
-                  className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-crimson/40 bg-[#241F1B] px-3 py-1.5 text-xs font-semibold text-parchment transition-colors hover:border-[#F5A623]/50 hover:text-[#F5A623] disabled:opacity-60"
+                  className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-crimson/40 bg-tavern-walnut px-3 py-1.5 text-xs font-semibold text-parchment transition-colors hover:border-amber-lantern/50 hover:text-amber-lantern disabled:opacity-60"
                 >
                   <RefreshCw
                     className={`h-3.5 w-3.5 ${retryingSync ? "animate-spin" : ""}`}
                     aria-hidden="true"
                   />
-                  {retryingSync ? "Retrying Sync..." : "Retry Sync"}
+                  {retryingSync ? dict.nav.retryingSync : dict.nav.retrySync}
                 </button>
               )}
             </div>
@@ -233,34 +244,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mt-5 flex justify-center">
             <Link
               href="/"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-lantern px-5 py-2.5 text-sm font-semibold text-[#14100b] transition-opacity hover:opacity-90"
+              className={`inline-flex items-center justify-center gap-2 rounded-xl bg-amber-lantern px-5 py-2.5 text-sm font-semibold ${amberCtaText} transition-opacity hover:opacity-90`}
             >
-              Build My 5-Year Path
+              {dict.nav.noCharacterCta}
             </Link>
           </div>
 
-          <div className="mt-5 border-t border-white/[0.07] pt-4 text-xs text-ash">
+          <div className="mt-5 border-t border-tavern-border pt-4 text-xs text-ash">
             {cloudEmail ? (
               <div className="flex flex-col items-center gap-2">
-                <p className="truncate max-w-full">
-                  Signed in as <span className="font-medium text-parchment">{cloudEmail}</span>
+                <p className="max-w-full truncate">
+                  {dict.nav.signedInAs}{" "}
+                  <span className="font-medium text-parchment">{cloudEmail}</span>
                 </p>
                 <button
                   type="button"
                   onClick={() => setShowAccountModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#C9A24B]/30 bg-[#1C1916] px-3 py-1.5 text-xs font-medium text-[#F5A623] transition-colors hover:border-[#F5A623]/60"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold/35 bg-tavern-surface px-3 py-1.5 text-xs font-medium text-amber-lantern transition-colors hover:border-amber-lantern/60"
                 >
                   <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-                  Account &amp; Sync
+                  {dict.nav.accountModalTitle}
                 </button>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowAccountModal(true)}
-                className="text-xs font-medium text-ash underline decoration-white/20 underline-offset-4 transition-colors hover:text-[#F5A623] hover:decoration-[#F5A623]/60"
+                className="text-xs font-medium text-ash underline decoration-parchment/25 underline-offset-4 transition-colors hover:text-amber-lantern hover:decoration-amber-lantern/60"
               >
-                Already have an account? Sign in with Gmail or email
+                {dict.nav.alreadyHaveAccount}
               </button>
             )}
           </div>
@@ -275,25 +287,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     /* Fixed Viewport Shell: zero sticky bounce, isolated scrollable main viewport */
-    <div className="relative z-10 flex h-dvh w-full flex-col overflow-x-clip overflow-y-visible lg:flex-row">
+    <div className="relative z-10 flex h-dvh w-full flex-col overflow-x-clip overflow-y-visible bg-tavern-bg text-parchment lg:flex-row">
       {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-white/[0.07] lg:bg-[#12100e] lg:px-4 lg:py-6">
+      <aside className="hidden lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-tavern-border lg:bg-tavern-surface lg:px-4 lg:py-6">
         <Link href="/tavern" className="flex items-center gap-3 px-2">
           <img
             src="/brand/logo-hearth-laurel.jpg"
-            alt="Eudaimonia"
-            className="h-9 w-9 rounded-lg border border-white/15"
+            alt={dict.common.appName}
+            className="h-9 w-9 rounded-lg border border-tavern-border"
           />
           <div className="min-w-0">
             <div className="font-display text-sm font-semibold tracking-tight text-parchment">
-              Eudaimonia
+              {dict.common.appName}
             </div>
             <div className="truncate text-[11px] text-ash">{state.archetypeClass}</div>
           </div>
         </Link>
 
         <nav className="mt-7 flex flex-1 flex-col gap-1">
-          {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+          {navItems.map(({ href, label, icon: Icon }) => {
             const active =
               pathname === href || (href === "/tavern" && pathname === "/campfire");
             return (
@@ -302,8 +314,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 href={href}
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                   active
-                    ? "bg-white/[0.08] text-parchment"
-                    : "text-ash hover:bg-white/[0.03] hover:text-parchment"
+                    ? "bg-parchment/10 text-parchment"
+                    : "text-ash hover:bg-parchment/5 hover:text-parchment"
                 }`}
               >
                 <Icon
@@ -316,14 +328,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         {/* Minimal Footer Status */}
-        <div className="space-y-3 border-t border-white/[0.07] pt-4">
+        <div className="space-y-3 border-t border-tavern-border pt-4">
           {state.punishmentLocked && (
             <Link
               href="/tavern"
-              className="flex items-center gap-2 rounded-xl border border-crimson/40 bg-crimson/12 px-3 py-2 text-xs font-medium text-[#ff9b87]"
+              className="flex items-center gap-2 rounded-xl border border-crimson/40 bg-crimson/12 px-3 py-2 text-xs font-medium text-crimson"
             >
               <Lock className="h-3.5 w-3.5 shrink-0" />
-              Recovery step active
+              {dict.nav.recoveryActive}
             </Link>
           )}
 
@@ -332,58 +344,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2.5">
               <span className="font-mono-num inline-flex items-center gap-1 text-amber-lantern">
                 <Flame className="h-3.5 w-3.5" />
-                {state.disciplinedStreak}d
+                {interpolate(dict.common.daysShort, { count: state.disciplinedStreak })}
               </span>
-              <span className="font-mono-num text-ash">Lv.{charLevel}</span>
+              <span className="font-mono-num text-ash">
+                {interpolate(dict.common.levelShort, { level: charLevel })}
+              </span>
             </div>
           </div>
+
+          <PreferenceControls variant="sidebar" />
 
           <button
             type="button"
             onClick={() => setShowAccountModal(true)}
-            className="flex w-full items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-xs text-ash transition-colors hover:border-white/15 hover:text-parchment"
+            className="flex w-full items-center justify-between rounded-xl border border-tavern-border bg-tavern-walnut/40 px-3 py-2 text-xs text-ash transition-colors hover:border-amber-lantern/40 hover:text-parchment"
           >
             <span className="inline-flex items-center gap-2">
               <Cloud className="h-3.5 w-3.5" />
-              {cloudEmail ? "Cloud Synced" : "Guest Mode"}
+              {cloudEmail ? dict.nav.cloudSynced : dict.nav.guestMode}
             </span>
-            <span className="text-[11px] text-amber-lantern">Settings</span>
+            <span className="text-[11px] font-medium text-amber-lantern">
+              {dict.common.settings}
+            </span>
           </button>
         </div>
       </aside>
 
       {/* Mobile Fixed Top Header */}
-      <header className="flex shrink-0 items-center justify-between border-b border-white/[0.07] bg-[#12100e] px-4 py-3 lg:hidden">
-        <Link href="/tavern" className="flex items-center gap-2.5">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-tavern-border bg-tavern-surface px-3.5 py-2.5 lg:hidden">
+        <Link href="/tavern" className="flex min-w-0 items-center gap-2">
           <img
             src="/brand/logo-hearth-laurel.jpg"
-            alt="Eudaimonia"
-            className="h-7 w-7 rounded-lg border border-white/15"
+            alt={dict.common.appName}
+            className="h-7 w-7 shrink-0 rounded-lg border border-tavern-border"
           />
-          <span className="font-display text-sm font-semibold text-parchment">
-            Eudaimonia
+          <span className="font-display truncate text-sm font-semibold text-parchment">
+            {dict.common.appName}
           </span>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {state.punishmentLocked && (
             <Link
               href="/tavern"
-              className="inline-flex items-center gap-1 rounded-full bg-crimson/20 px-2.5 py-1 text-[11px] font-medium text-[#ff9b87]"
+              className="inline-flex items-center gap-1 rounded-full bg-crimson/15 px-2 py-1 text-[11px] font-medium text-crimson"
             >
               <ShieldAlert className="h-3 w-3" />
-              Recovery
+              <span className="hidden sm:inline">{dict.nav.recoveryShort}</span>
             </Link>
           )}
-          <span className="font-mono-num inline-flex items-center gap-1 rounded-full bg-white/[0.05] px-2.5 py-1 text-xs text-parchment">
+          <span className="font-mono-num inline-flex items-center gap-1 rounded-full border border-tavern-border bg-tavern-walnut/60 px-2 py-1 text-xs text-parchment">
             <Flame className="h-3.5 w-3.5 text-amber-lantern" />
-            {state.disciplinedStreak}d
+            {interpolate(dict.common.daysShort, { count: state.disciplinedStreak })}
           </span>
+          <PreferenceControls variant="topbar" />
           <button
             type="button"
             onClick={() => setShowAccountModal(true)}
-            className="rounded-lg bg-white/[0.05] p-1.5 text-ash hover:text-parchment"
-            aria-label="Account Settings"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-tavern-border bg-tavern-walnut/60 text-ash transition-colors hover:border-amber-lantern/40 hover:text-parchment"
+            aria-label={dict.nav.accountSettingsAria}
           >
             <Cloud className="h-4 w-4" />
           </button>
@@ -402,7 +421,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {storageError && (
             <div
               role="status"
-              className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-crimson/35 bg-crimson/10 px-3.5 py-2.5 text-xs text-[#ffb09e]"
+              className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-crimson/35 bg-crimson/10 px-3.5 py-2.5 text-xs text-crimson"
             >
               <div className="flex items-start gap-2">
                 <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -411,8 +430,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={clearStorageError}
-                aria-label="Dismiss storage warning"
-                className="rounded-md p-0.5 text-[#ffb09e]/80 hover:bg-white/10 hover:text-parchment"
+                aria-label={dict.nav.dismissStorageWarningAria}
+                className="rounded-md p-0.5 text-crimson/80 hover:bg-parchment/10 hover:text-parchment"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -423,8 +442,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Mobile Fixed Bottom 3-Tab Bar */}
-      <nav className="flex shrink-0 items-center justify-around border-t border-white/[0.07] bg-[#12100e] px-2 py-2 lg:hidden">
-        {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+      <nav className="flex shrink-0 items-center justify-around border-t border-tavern-border bg-tavern-surface px-2 py-2 lg:hidden">
+        {navItems.map(({ href, label, icon: Icon }) => {
           const active =
             pathname === href || (href === "/tavern" && pathname === "/campfire");
           return (

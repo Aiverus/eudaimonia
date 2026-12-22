@@ -19,6 +19,7 @@ import {
   computeThenVsNow,
 } from "@/lib/engine";
 import { useGame } from "@/components/providers/GameProvider";
+import { useLanguage } from "@/components/providers/PreferencesProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { AttributeRadarChart } from "@/components/growth-log/AttributeRadarChart";
@@ -36,11 +37,25 @@ export default function InsightsPage() {
 
 function InsightsContent() {
   const { state } = useGame();
+  const { lang, dict, interpolate } = useLanguage();
   const patternsRef = useRef<HTMLDivElement | null>(null);
   const [showDeepAnalytics, setShowDeepAnalytics] = useState(false);
 
-  const patterns = useMemo(() => (state ? analyzeHabitPatterns(state) : null), [state]);
+  const patterns = useMemo(
+    () => (state ? analyzeHabitPatterns(state, lang) : null),
+    [state, lang]
+  );
   const comparison = useMemo(() => (state ? computeThenVsNow(state) : null), [state]);
+  const localizedRadarData = useMemo(
+    () =>
+      comparison
+        ? comparison.radarData.map((item) => ({
+            ...item,
+            attribute: dict.engine.attributes[item.key].label,
+          }))
+        : [],
+    [comparison, dict]
+  );
   const xpSeries = useMemo(() => (state ? buildXpHistorySeries(state, 14) : []), [state]);
   const heatmap = useMemo(() => (state ? buildConsistencyHeatmap(state, 56) : []), [state]);
 
@@ -59,38 +74,36 @@ function InsightsContent() {
     <div className="space-y-6">
       <div>
         <p className="text-xs font-medium uppercase tracking-[0.16em] text-amber-lantern/90">
-          Habit Pattern Recognition
+          {dict.log.eyebrow}
         </p>
         <h1 className="font-display mt-1 text-2xl font-semibold text-parchment sm:text-3xl">
-          Insights &amp; Growth
+          {dict.log.title}
         </h1>
-        <p className="mt-1 text-xs text-ash">
-          Patterns detected from your daily check-ins, streaks, and 5-year vision alignment.
-        </p>
+        <p className="mt-1 text-xs text-ash">{dict.log.subtitle}</p>
       </div>
 
       {/* 4 Clean Signal Numbers (Zero Overload) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <TavernCard variant="surface" className="p-4">
-          <div className="text-[11px] text-ash">5-Year Alignment</div>
+          <div className="text-[11px] text-ash">{dict.log.statAlignment}</div>
           <div className="font-mono-num mt-1 text-2xl font-semibold text-amber-lantern">
             {patterns.visionAlignmentScore}%
           </div>
         </TavernCard>
         <TavernCard variant="surface" className="p-4">
-          <div className="text-[11px] text-ash">Days on Path</div>
+          <div className="text-[11px] text-ash">{dict.log.statDaysOnPath}</div>
           <div className="font-mono-num mt-1 text-2xl font-semibold text-parchment">
             {comparison.daysSinceStart}
           </div>
         </TavernCard>
         <TavernCard variant="surface" className="p-4">
-          <div className="text-[11px] text-ash">Best Streak</div>
+          <div className="text-[11px] text-ash">{dict.log.statBestStreak}</div>
           <div className="font-mono-num mt-1 text-2xl font-semibold text-verdant">
-            {state.bestStreak}d
+            {interpolate(dict.common.daysShort, { count: state.bestStreak })}
           </div>
         </TavernCard>
         <TavernCard variant="surface" className="p-4">
-          <div className="text-[11px] text-ash">Total XP Earned</div>
+          <div className="text-[11px] text-ash">{dict.log.statTotalXp}</div>
           <div className="font-mono-num mt-1 text-2xl font-semibold text-parchment">
             {comparison.totalXpEarned}
           </div>
@@ -112,13 +125,13 @@ function InsightsContent() {
             >
               <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider">
                 {isWarn ? (
-                  <AlertTriangle className="h-3.5 w-3.5 text-[#ff9b87]" />
+                  <AlertTriangle className="h-3.5 w-3.5 text-crimson" />
                 ) : isPos ? (
                   <CheckCircle2 className="h-3.5 w-3.5 text-verdant" />
                 ) : (
                   <Sparkles className="h-3.5 w-3.5 text-amber-lantern" />
                 )}
-                <span className={isWarn ? "text-[#ff9b87]" : "text-amber-lantern"}>
+                <span className={isWarn ? "text-crimson" : "text-amber-lantern"}>
                   {insight.label}
                 </span>
               </div>
@@ -131,10 +144,10 @@ function InsightsContent() {
               </p>
 
               {/* Actionable 1-Line Adjustment */}
-              <div className="eu-reveal-meta mt-3.5 flex items-start gap-2 rounded-xl bg-black/25 px-3.5 py-2.5 text-xs text-parchment/95">
+              <div className="eu-reveal-meta mt-3.5 flex items-start gap-2 rounded-xl border border-tavern-border/60 bg-tavern-walnut/70 px-3.5 py-2.5 text-xs text-parchment/95">
                 <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-lantern" />
                 <span>
-                  <strong className="text-amber-lantern">Try tomorrow: </strong>
+                  <strong className="text-amber-lantern">{dict.log.tryTomorrow}</strong>
                   {insight.adjustment}
                 </span>
               </div>
@@ -148,9 +161,9 @@ function InsightsContent() {
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h2 className="font-display text-base font-semibold text-parchment">
-              Consistency Calendar
+              {dict.log.calendarTitle}
             </h2>
-            <p className="text-xs text-ash">Tap any day to inspect your check-in</p>
+            <p className="text-xs text-ash">{dict.log.calendarSubtitle}</p>
           </div>
           <Flame className="h-4 w-4 text-amber-lantern" />
         </div>
@@ -162,7 +175,11 @@ function InsightsContent() {
         <TavernCard variant="surface" className="p-5">
           <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-ash">
             <Quote className="h-3.5 w-3.5" />
-            <span>Day 1 Commitment ({state.day1Snapshot.dayKey})</span>
+            <span>
+              {interpolate(dict.log.day1Commitment, {
+                dayKey: state.day1Snapshot.dayKey,
+              })}
+            </span>
           </div>
           <p className="mt-2.5 text-sm italic leading-relaxed text-parchment/85">
             &ldquo;{comparison.day1Oath}&rdquo;
@@ -172,7 +189,7 @@ function InsightsContent() {
         <TavernCard variant="surface" className="p-5">
           <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-medium uppercase tracking-wider text-amber-lantern">
             <Flame className="h-3.5 w-3.5 shrink-0" />
-            <span>Latest Reflection</span>
+            <span>{dict.log.latestReflection}</span>
             {comparison.latestReflection && (
               <span className="whitespace-nowrap">({comparison.latestReflection.dayKey})</span>
             )}
@@ -180,7 +197,7 @@ function InsightsContent() {
           <p className="mt-2.5 text-sm italic leading-relaxed text-parchment/95">
             {comparison.latestReflection
               ? `"${comparison.latestReflection.winNote}"`
-              : "Complete your first evening check-in on Today to see your growth unfold here."}
+              : dict.log.noReflectionYet}
           </p>
         </TavernCard>
       </div>
@@ -193,9 +210,7 @@ function InsightsContent() {
           onClick={() => setShowDeepAnalytics((v) => !v)}
           className="flex w-full items-center justify-between px-5 py-4 text-left text-xs font-medium text-ash transition-colors hover:text-parchment"
         >
-          <span className="inline-flex items-center gap-2">
-            Deep Analytics (Then vs. Now Radar, XP Curve &amp; Reflection History)
-          </span>
+          <span className="inline-flex items-center gap-2">{dict.log.deepAnalyticsToggle}</span>
           {showDeepAnalytics ? (
             <ChevronUp className="h-4 w-4" />
           ) : (
@@ -204,21 +219,21 @@ function InsightsContent() {
         </button>
 
         {showDeepAnalytics && (
-          <div className="space-y-6 border-t border-white/[0.07] p-5">
+          <div className="space-y-6 border-t border-tavern-border p-5">
             <div className="grid gap-6 md:grid-cols-2">
               <div>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ash">
-                  Day 1 vs. Today Attribute Radar
+                  {dict.log.radarTitle}
                 </h3>
                 <AttributeRadarChart
-                  data={comparison.radarData}
+                  data={localizedRadarData}
                   showDay1Overlay
                   height={240}
                 />
               </div>
               <div>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ash">
-                  14-Day XP Earned vs. Decay
+                  {dict.log.xpCurveTitle}
                 </h3>
                 <XpCurveChart data={xpSeries} />
               </div>
@@ -227,23 +242,24 @@ function InsightsContent() {
             {recentLogs.length > 0 && (
               <div>
                 <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-ash">
-                  Recent Evening Reflections
+                  {dict.log.recentReflectionsTitle}
                 </h3>
                 <div className="space-y-2.5">
                   {recentLogs.map((log) => (
                     <div
                       key={log.dayKey}
-                      className="rounded-xl border border-white/[0.07] bg-[#120f0d] p-3.5 text-xs"
+                      className="rounded-xl border border-tavern-border bg-tavern-bg p-3.5 text-xs"
                     >
                       <div className="flex items-center justify-between text-[11px] text-ash">
                         <span className="font-mono-num text-parchment">{log.dayKey}</span>
-                        <span className="capitalize">{log.status.replace("_", " ")}</span>
+                        <span>{dict.log.logStatus[log.status]}</span>
                       </div>
                       <p className="mt-1.5 text-parchment/90">
-                        <strong className="text-verdant">Win:</strong> {log.winNote}
+                        <strong className="text-verdant">{dict.log.winPrefix}</strong>{" "}
+                        {log.winNote}
                       </p>
                       <p className="mt-0.5 text-ash">
-                        <strong className="text-amber-lantern">Obstacle:</strong>{" "}
+                        <strong className="text-amber-lantern">{dict.log.obstaclePrefix}</strong>{" "}
                         {log.obstacleNote}
                       </p>
                     </div>
@@ -254,8 +270,10 @@ function InsightsContent() {
 
             <div className="flex justify-end">
               <span className="inline-flex items-center gap-1 text-[11px] text-ash">
-                Recovery steps completed: {comparison.punishmentsCleared} • Chapter milestones
-                completed: {comparison.bossesDefeated}
+                {interpolate(dict.log.footerStats, {
+                  recoveries: comparison.punishmentsCleared,
+                  milestones: comparison.bossesDefeated,
+                })}
                 <ArrowRight className="h-3 w-3" />
               </span>
             </div>

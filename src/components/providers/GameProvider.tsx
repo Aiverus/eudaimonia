@@ -41,6 +41,68 @@ import {
 } from "@/lib/storage/supabase";
 import { buildSampleVeteranCharacter } from "@/lib/storage/bootstrap";
 import { focusTimerStore } from "@/lib/timer/focusTimer";
+import { useLanguage } from "@/components/providers/PreferencesProvider";
+import {
+  applyStateTranslationOverlay,
+  detectStateLanguage,
+  getStateTranslationFingerprint,
+  type Language,
+  type TranslatedStateOverlay,
+} from "@/lib/i18n";
+
+const STATE_TRANSLATION_CACHE_KEY = "eudaimonia_state_translations_v1";
+const MAX_TRANSLATION_CACHE_ENTRIES = 12;
+
+function readCachedTranslationOverlay(
+  cacheKey: string
+): TranslatedStateOverlay | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STATE_TRANSLATION_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<
+      string,
+      { overlay?: TranslatedStateOverlay; updatedAt?: number }
+    >;
+    const entry = parsed?.[cacheKey];
+    return entry?.overlay ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedTranslationOverlay(
+  cacheKey: string,
+  overlay: TranslatedStateOverlay
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(STATE_TRANSLATION_CACHE_KEY);
+    const parsed: Record<
+      string,
+      { overlay: TranslatedStateOverlay; updatedAt: number }
+    > = raw ? JSON.parse(raw) : {};
+    parsed[cacheKey] = { overlay, updatedAt: Date.now() };
+    const entries = Object.entries(parsed);
+    if (entries.length > MAX_TRANSLATION_CACHE_ENTRIES) {
+      entries.sort((a, b) => (b[1].updatedAt ?? 0) - (a[1].updatedAt ?? 0));
+      const trimmed = Object.fromEntries(
+        entries.slice(0, MAX_TRANSLATION_CACHE_ENTRIES)
+      );
+      window.localStorage.setItem(
+        STATE_TRANSLATION_CACHE_KEY,
+        JSON.stringify(trimmed)
+      );
+    } else {
+      window.localStorage.setItem(
+        STATE_TRANSLATION_CACHE_KEY,
+        JSON.stringify(parsed)
+      );
+    }
+  } catch {
+    // ignore storage quota/privacy errors
+  }
+}
 
 export interface AuthActionResult {
   ok: boolean;
@@ -50,6 +112,7 @@ export interface AuthActionResult {
 
 export interface GameContextValue {
   state: CharacterState | null;
+  isTranslatingState: boolean;
   hydrated: boolean;
   cloudAvailable: boolean;
   cloudEmail: string | null;
@@ -107,10 +170,19 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [justAuthenticatedFromCallback, setJustAuthenticatedFromCallback] =
     useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [translationOverlay, setTranslationOverlay] = useState<{
+    cacheKey: string;
+    overlay: TranslatedStateOverlay;
+  } | null>(null);
+  const [isTranslatingState, setIsTranslatingState] = useState(false);
 
   const guestAdapter = useMemo(() => new LocalGuestAdapter(), []);
   const cloudAdapter = useMemo(() => new SupabaseCloudAdapter(), []);
   const cloudAvailable = isSupabaseConfigured();
+
+  const { lang } = useLanguage();
+  const langRef = useRef<Language>(lang);
+  langRef.current = lang;
 
   // Mirrors latest state for rollover listeners and action callbacks without stale closures
   const stateRef = useRef<CharacterState | null>(null);
@@ -238,7 +310,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       changed: boolean;
     } {
       const todayKey = getLocalDateKey();
-      const { state: reconciled, changed } = reconcileToToday(loaded, todayKey);
+      const { state: reconciled, changed } = reconcileToToday(
+        loaded,
+        todayKey,
+        new Date().toISOString(),
+        langRef.current
+      );
       return { state: reconciled, changed };
     }
 
@@ -523,7 +600,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const todayKey = getLocalDateKey();
     if (todayKey === current.currentDayKey) return current;
 
-    const { state: reconciled, changed } = reconcileToToday(current, todayKey);
+    const { state: reconciled, changed } = reconcileToToday(
+      current,
+      todayKey,
+      new Date().toISOString(),
+      langRef.current
+    );
     if (changed) {
       mutationVersionRef.current += 1;
       stateRef.current = reconciled;
@@ -567,7 +649,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadSampleVeteran = useCallback(() => {
-    const veteran = buildSampleVeteranCharacter();
+    const veteran = buildSampleVeteranCharacter(langRef.current);
     saveCharacter(veteran);
   }, [saveCharacter]);
 
@@ -615,7 +697,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const swearOath = useCallback(() => {
     const current = getReconciledCurrent();
     if (!current) return;
-    const next = swearMorningOath(current);
+    const next = swearMorningOath(current, new Date().toISOString(), langRef.current);
     saveCharacter(next);
   }, [getReconciledCurrent, saveCharacter]);
 
@@ -628,7 +710,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         questId,
         proof,
         new Date().toISOString(),
-        getLocalDateKey()
+        getLocalDateKey(),
+        langRef.current
       );
       if (res.error) {
         return { ok: false, error: res.error };
@@ -643,7 +726,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     (questId: string): { ok: boolean; error?: string } => {
       const current = getReconciledCurrent();
       if (!current) return { ok: false, error: "No active character." };
-      const res = rerollDailyQuest(current, questId, getLocalDateKey());
+      const res = rerollDailyQuest(
+        current,
+        questId,
+        getLocalDateKey(),
+        new Date().toISOString(),
+        langRef.current
+      );
       if (res.error) {
         return { ok: false, error: res.error };
       }
@@ -682,7 +771,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }) => {
       const current = getReconciledCurrent();
       if (!current) return;
-      const next = addSideQuest(current, input);
+      const next = addSideQuest(current, input, new Date().toISOString(), langRef.current);
       saveCharacter(next);
     },
     [getReconciledCurrent, saveCharacter]
@@ -692,7 +781,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     (targetDayKey: string) => {
       const current = getReconciledCurrent();
       if (!current) return { ok: false, error: "No active character." };
-      const res = scheduleInnRest(current, targetDayKey);
+      const res = scheduleInnRest(
+        current,
+        targetDayKey,
+        new Date().toISOString(),
+        langRef.current
+      );
       if (res.error) return { ok: false, error: res.error };
       saveCharacter(res.state);
       return { ok: true };
@@ -717,7 +811,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         reflection,
         punishmentOverride,
         new Date().toISOString(),
-        { realTimeLock: true, todayKey: getLocalDateKey() }
+        { realTimeLock: true, todayKey: getLocalDateKey(), lang: langRef.current }
       );
       if (res.error) {
         return { error: res.error };
@@ -1115,9 +1209,138 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     await persistQueueRef.current;
   }, [guestAdapter]);
 
+  const translationMeta = useMemo(() => {
+    if (!state) {
+      return { needsTranslation: false, cacheKey: null as string | null };
+    }
+    const rawLang = detectStateLanguage(state);
+    if (rawLang === lang) {
+      return { needsTranslation: false, cacheKey: null as string | null };
+    }
+    const fingerprint = getStateTranslationFingerprint(state);
+    return {
+      needsTranslation: true,
+      cacheKey: `${state.id}:${lang}:${fingerprint}`,
+    };
+  }, [state, lang]);
+
+  useEffect(() => {
+    if (!state || !translationMeta.needsTranslation || !translationMeta.cacheKey) {
+      setIsTranslatingState(false);
+      return;
+    }
+
+    const cacheKey = translationMeta.cacheKey;
+    const cached = readCachedTranslationOverlay(cacheKey);
+    if (cached) {
+      setTranslationOverlay((prev) =>
+        prev?.cacheKey === cacheKey ? prev : { cacheKey, overlay: cached }
+      );
+      setIsTranslatingState(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsTranslatingState(true);
+
+    const todayKey = state.currentDayKey;
+    const activeQuests = state.quests
+      .filter(
+        (q) =>
+          (q.type === "daily" && q.dueDate === todayKey) ||
+          (q.type === "side" && q.dueDate === todayKey) ||
+          (q.type === "weekly" && q.status !== "missed" && q.dueDate >= todayKey) ||
+          q.type === "boss" ||
+          (q.type === "punishment" && q.status !== "completed")
+      )
+      .slice(0, 30)
+      .map((q) => ({
+        id: q.id,
+        title: q.title,
+        description: q.description,
+        ...(q.servesGoal ? { servesGoal: q.servesGoal } : {}),
+      }));
+
+    const payload = {
+      targetLanguage: lang,
+      archetypeClass: state.archetypeClass,
+      archetypeTitle: state.archetypeTitle,
+      archetypeBio: state.archetypeBio,
+      skills: state.skills.slice(0, 12).map((s) => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+      })),
+      chapters: state.chapters.slice(0, 10).map((c) => {
+        const bossQuest = state.quests.find(
+          (q) => q.type === "boss" && q.chapterIndex === c.index
+        );
+        return {
+          index: c.index,
+          title: c.title,
+          subtitle: c.subtitle,
+          theme: c.theme,
+          milestoneSummary: c.milestoneSummary,
+          bossTitle: c.bossTitle,
+          bossDescription: bossQuest?.description ?? c.milestoneSummary,
+        };
+      }),
+      quests: activeQuests,
+    };
+
+    void (async () => {
+      try {
+        const res = await fetch("/api/ai/translate-state", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+        if (!res.ok || controller.signal.aborted) return;
+        const data = (await res.json()) as {
+          overlay?: TranslatedStateOverlay | null;
+        };
+        if (controller.signal.aborted) return;
+        if (data?.overlay) {
+          writeCachedTranslationOverlay(cacheKey, data.overlay);
+          setTranslationOverlay({ cacheKey, overlay: data.overlay });
+        }
+      } catch {
+        // Silent fallback: local overlay already provides deterministic translation
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsTranslatingState(false);
+        }
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [state, lang, translationMeta.needsTranslation, translationMeta.cacheKey]);
+
+  const displayState = useMemo(() => {
+    if (!state) return null;
+    if (!translationMeta.needsTranslation || !translationMeta.cacheKey) {
+      return state;
+    }
+    const aiOverlay =
+      translationOverlay?.cacheKey === translationMeta.cacheKey
+        ? translationOverlay.overlay
+        : readCachedTranslationOverlay(translationMeta.cacheKey);
+    return applyStateTranslationOverlay(state, lang, aiOverlay);
+  }, [
+    state,
+    lang,
+    translationMeta.needsTranslation,
+    translationMeta.cacheKey,
+    translationOverlay,
+  ]);
+
   const contextValue = useMemo<GameContextValue>(
     () => ({
-      state,
+      state: displayState,
+      isTranslatingState,
       hydrated,
       cloudAvailable,
       cloudEmail,
@@ -1147,7 +1370,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       signOutCloud,
     }),
     [
-      state,
+      displayState,
+      isTranslatingState,
       hydrated,
       cloudAvailable,
       cloudEmail,

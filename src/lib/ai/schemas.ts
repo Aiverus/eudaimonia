@@ -1,5 +1,20 @@
 import { z } from "zod";
 
+export const LanguageSchema = z.enum(["en", "vi"]).default("en");
+export type Language = z.infer<typeof LanguageSchema>;
+
+export function extractRequestLanguage(data: unknown): Language {
+  if (
+    data &&
+    typeof data === "object" &&
+    "language" in data &&
+    (data as { language?: unknown }).language === "vi"
+  ) {
+    return "vi";
+  }
+  return "en";
+}
+
 export const AttributeKeySchema = z.enum([
   "vitality",
   "intellect",
@@ -22,6 +37,7 @@ export const ForgeBuildRequestSchema = z.object({
   currentBaseline: z.string().min(5).max(600),
   day1Oath: z.string().min(5).max(300),
   comfortBoundaries: ComfortBoundariesSchema,
+  language: LanguageSchema,
 });
 
 export const ForgedBuildSchema = z.object({
@@ -153,7 +169,10 @@ export const PunishmentRequestSchema = z.object({
   missedSkillId: z.string().min(1).max(80),
   vision5Yr: z.string().max(1200),
   comfortBoundaries: ComfortBoundariesSchema,
+  language: LanguageSchema,
 });
+
+export const GeneratePunishmentRequestSchema = PunishmentRequestSchema;
 
 export const PunishmentResponseSchema = z.object({
   title: z.string().min(3).max(140),
@@ -171,4 +190,84 @@ export const CampfireVerdictRequestSchema = z.object({
   completedCount: z.number().int().min(0).max(50),
   missedCount: z.number().int().min(0).max(50),
   streak: z.number().int().min(0).max(5000),
+  language: LanguageSchema,
 });
+
+export const TranslateStateRequestSchema = z.object({
+  targetLanguage: LanguageSchema,
+  archetypeClass: z.string().max(120),
+  archetypeTitle: z.string().max(120),
+  archetypeBio: z.string().max(600),
+  skills: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        name: z.string().max(120),
+        description: z.string().max(400),
+      })
+    )
+    .max(12),
+  chapters: z
+    .array(
+      z.object({
+        index: z.number().int(),
+        title: z.string().max(160),
+        subtitle: z.string().max(160),
+        theme: z.string().max(240),
+        milestoneSummary: z.string().max(400),
+        bossTitle: z.string().max(200),
+        bossDescription: z.string().max(500),
+      })
+    )
+    .max(10),
+  quests: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        title: z.string().max(200),
+        description: z.string().max(500),
+        servesGoal: z.string().max(200).optional(),
+      })
+    )
+    .max(30),
+});
+
+export const TranslatedStateOverlaySchema = z.object({
+  archetypeClass: z.string().max(160),
+  archetypeTitle: z.string().max(160),
+  archetypeBio: z.string().max(800),
+  skills: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        name: z.string().max(160),
+        description: z.string().max(500),
+      })
+    )
+    .max(12),
+  chapters: z
+    .array(
+      z.object({
+        index: z.number().int(),
+        title: z.string().max(200),
+        subtitle: z.string().max(200),
+        theme: z.string().max(300),
+        milestoneSummary: z.string().max(500),
+        bossTitle: z.string().max(240),
+        bossDescription: z.string().max(600),
+      })
+    )
+    .max(10),
+  quests: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        title: z.string().max(240),
+        description: z.string().max(600),
+        servesGoal: z.string().max(240).optional(),
+      })
+    )
+    .max(30),
+});
+
+export type TranslatedStateOverlay = z.infer<typeof TranslatedStateOverlaySchema>;

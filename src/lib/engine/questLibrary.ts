@@ -17,6 +17,12 @@ import {
   TIER_DURATION_MULTIPLIER,
   TIER_XP_MULTIPLIER,
 } from "./calibration";
+import {
+  getDictionary,
+  getLocalizedQuestTemplate,
+  interpolate,
+  type Language,
+} from "@/lib/i18n";
 
 export type QuestLibraryDomain = AttributeKey;
 
@@ -696,13 +702,20 @@ export function resolveQuestPlaceholders(
     .replace(/\{setting\}/g, context.setting);
 }
 
-export function buildServesGoalLabel(state: CharacterState): string {
+export function buildServesGoalLabel(
+  state: CharacterState,
+  lang: Language = "en"
+): string {
+  const dict = getDictionary(lang).engine.questContext;
   const activeChapter =
     state.chapters.find((c) => c.index === state.activeChapterIndex) ?? state.chapters[0];
   if (!activeChapter) {
-    return `Chapter ${state.activeChapterIndex}`;
+    return interpolate(dict.servesChapterOnly, { index: state.activeChapterIndex });
   }
-  return `Chapter ${activeChapter.index}: ${activeChapter.bossTitle}`;
+  return interpolate(dict.servesChapterWithBoss, {
+    index: activeChapter.index,
+    bossTitle: activeChapter.bossTitle,
+  });
 }
 
 export function pruneRecentQuestEntries(
@@ -731,7 +744,7 @@ function difficultyForTier(tier: MilestoneTier): QuestDifficulty {
   return "hard";
 }
 
-function deriveSettingContext(state: CharacterState): string {
+function deriveSettingContext(state: CharacterState, lang: Language = "en"): string {
   const constraints = state.realityCalibration?.constraints?.trim();
   if (constraints && constraints.length >= 4) {
     return constraints.length > 48 ? `${constraints.slice(0, 45).trim()}...` : constraints;
@@ -740,10 +753,10 @@ function deriveSettingContext(state: CharacterState): string {
   if (baseline && baseline.length >= 4) {
     return baseline.length > 48 ? `${baseline.slice(0, 45).trim()}...` : baseline;
   }
-  return "your daily environment";
+  return getDictionary(lang).engine.questContext.defaultSetting;
 }
 
-function deriveProjectContext(state: CharacterState): string {
+function deriveProjectContext(state: CharacterState, lang: Language = "en"): string {
   const activeChapter =
     state.chapters.find((c) => c.index === state.activeChapterIndex) ?? state.chapters[0];
   if (activeChapter?.title?.trim()) {
@@ -751,12 +764,12 @@ function deriveProjectContext(state: CharacterState): string {
   }
   const target = state.realityCalibration?.target90DayOutcome?.trim();
   if (target) return target;
-  return "your active chapter goal";
+  return getDictionary(lang).engine.questContext.defaultProject;
 }
 
 function applyDurationToTitle(title: string, minutes: number): string {
-  if (/^\d{1,3}m\b/i.test(title)) {
-    return title.replace(/^\d{1,3}m\b/i, `${minutes}m`);
+  if (/^\d{1,3}[mp](?=$|[^\p{L}\p{N}])/iu.test(title)) {
+    return title.replace(/^(\d{1,3})([mp])(?=$|[^\p{L}\p{N}])/iu, `${minutes}$2`);
   }
   return title;
 }
@@ -765,6 +778,7 @@ export interface SelectRotatedQuestOptions {
   avoidMechanic?: QuestMechanic;
   preferredTier?: MilestoneTier;
   nowIso?: string;
+  lang?: Language;
 }
 
 /**
@@ -780,9 +794,10 @@ export function selectRotatedQuestForSkill(
   excludeTemplateIds: string[] = [],
   options: SelectRotatedQuestOptions = {}
 ): Quest {
+  const lang: Language = options.lang ?? "en";
   const domain = getQuestDomainForSkill(skill);
   const pool = getTemplatesForDomain(domain);
-  const adaptive = computeAdaptiveDomainTier(state, skill.id);
+  const adaptive = computeAdaptiveDomainTier(state, skill.id, lang);
   const targetTier: MilestoneTier = options.preferredTier ?? adaptive.tier;
 
   const history = state.recentQuestIds?.[domain] ?? [];
@@ -851,22 +866,23 @@ export function selectRotatedQuestForSkill(
   const xpReward = Math.round(chosen.xp * TIER_XP_MULTIPLIER[targetTier]);
 
   const placeholderCtx = {
-    project: deriveProjectContext(state),
+    project: deriveProjectContext(state, lang),
     skill: skill.name,
-    setting: deriveSettingContext(state),
+    setting: deriveSettingContext(state, lang),
   };
 
+  const localized = getLocalizedQuestTemplate(chosen, lang);
   const title = applyDurationToTitle(
-    resolveQuestPlaceholders(chosen.title, placeholderCtx),
+    resolveQuestPlaceholders(localized.title, placeholderCtx),
     estimatedMinutes
   );
   const description = syncDurationInDescription(
-    resolveQuestPlaceholders(chosen.description, placeholderCtx),
+    resolveQuestPlaceholders(localized.description, placeholderCtx),
     chosen.defaultMinutes,
     estimatedMinutes
   );
-  const promptHint = resolveQuestPlaceholders(chosen.promptHint, placeholderCtx);
-  const servesGoal = buildServesGoalLabel(state);
+  const promptHint = resolveQuestPlaceholders(localized.promptHint, placeholderCtx);
+  const servesGoal = buildServesGoalLabel(state, lang);
 
   return {
     id: `q_day_${dayKey}_${skill.id}_${chosen.id}`,

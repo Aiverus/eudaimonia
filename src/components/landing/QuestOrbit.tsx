@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
+import { useLanguage, useTheme } from "@/components/providers/PreferencesProvider";
 
 interface FrontCardData {
   kind: "front";
@@ -19,46 +20,7 @@ interface BackCardData {
 
 type OrbitCardData = FrontCardData | BackCardData;
 
-const ORBIT_CARDS: OrbitCardData[] = [
-  {
-    kind: "front",
-    numeral: "I",
-    pillar: "FOCUS",
-    title: "Leave your phone in another room for 60 minutes",
-    xp: "+40 XP",
-    tag: "Deep Work",
-  },
-  { kind: "back", variant: "laurel", numeral: "II" },
-  {
-    kind: "front",
-    numeral: "III",
-    pillar: "CRAFT",
-    title: "Finish and share one small piece of work before checking social media",
-    xp: "+55 XP",
-    tag: "Output",
-  },
-  { kind: "back", variant: "compass", numeral: "IV" },
-  { kind: "back", variant: "arch", numeral: "V" },
-  {
-    kind: "front",
-    numeral: "VI",
-    pillar: "VITALITY",
-    title: "Go for a 25m run or brisk walk without headphones",
-    xp: "+35 XP",
-    tag: "Body",
-  },
-  { kind: "back", variant: "laurel", numeral: "VII" },
-  { kind: "back", variant: "compass", numeral: "VIII" },
-  {
-    kind: "front",
-    numeral: "IX",
-    pillar: "CLARITY",
-    title: "Write 3 honest lines in your evening reflection",
-    xp: "+30 XP",
-    tag: "Reflection",
-  },
-  { kind: "back", variant: "arch", numeral: "X" },
-];
+const CARD_COUNT = 10;
 
 export interface QuestOrbitProps {
   /** Ref holding normalized Chapter 01 scroll progress (0..1) for zero-rerender GPU updates */
@@ -66,13 +28,19 @@ export interface QuestOrbitProps {
   className?: string;
 }
 
-function CardBackArtwork({ variant }: { variant: BackCardData["variant"] }) {
+function CardBackArtwork({
+  variant,
+  isLight,
+}: {
+  variant: BackCardData["variant"];
+  isLight: boolean;
+}) {
   return (
     <svg
       viewBox="0 0 120 170"
       fill="none"
       aria-hidden="true"
-      className="h-full w-full text-[#D6B26E]"
+      className={`h-full w-full ${isLight ? "text-[#8C6730]" : "text-[#D6B26E]"}`}
     >
       {/* Outer hairline frame */}
       <rect
@@ -82,7 +50,7 @@ function CardBackArtwork({ variant }: { variant: BackCardData["variant"] }) {
         height="154"
         rx="10"
         stroke="currentColor"
-        strokeOpacity="0.34"
+        strokeOpacity={isLight ? "0.42" : "0.34"}
         strokeWidth="0.9"
       />
       <rect
@@ -92,12 +60,12 @@ function CardBackArtwork({ variant }: { variant: BackCardData["variant"] }) {
         height="142"
         rx="6"
         stroke="currentColor"
-        strokeOpacity="0.18"
+        strokeOpacity={isLight ? "0.24" : "0.18"}
         strokeWidth="0.7"
       />
 
       {variant === "laurel" && (
-        <g stroke="currentColor" strokeOpacity="0.62" strokeWidth="1">
+        <g stroke="currentColor" strokeOpacity={isLight ? "0.7" : "0.62"} strokeWidth="1">
           <circle cx="60" cy="85" r="28" strokeOpacity="0.28" />
           <circle cx="60" cy="85" r="18" strokeDasharray="2 3" strokeOpacity="0.5" />
           <path d="M60 44 L66 85 L60 126 L54 85 Z" fill="currentColor" fillOpacity="0.12" />
@@ -107,7 +75,7 @@ function CardBackArtwork({ variant }: { variant: BackCardData["variant"] }) {
       )}
 
       {variant === "compass" && (
-        <g stroke="currentColor" strokeOpacity="0.62" strokeWidth="1">
+        <g stroke="currentColor" strokeOpacity={isLight ? "0.7" : "0.62"} strokeWidth="1">
           <path d="M60 36 L88 85 L60 134 L32 85 Z" strokeOpacity="0.45" />
           <path d="M60 52 L76 85 L60 118 L44 85 Z" fill="currentColor" fillOpacity="0.09" />
           <line x1="60" y1="26" x2="60" y2="144" strokeOpacity="0.26" />
@@ -117,7 +85,7 @@ function CardBackArtwork({ variant }: { variant: BackCardData["variant"] }) {
       )}
 
       {variant === "arch" && (
-        <g stroke="currentColor" strokeOpacity="0.62" strokeWidth="1">
+        <g stroke="currentColor" strokeOpacity={isLight ? "0.7" : "0.62"} strokeWidth="1">
           <path d="M34 134 V74 A26 26 0 0 1 86 74 V134 Z" strokeOpacity="0.4" />
           <path d="M44 134 V78 A16 16 0 0 1 76 78 V134" strokeOpacity="0.26" />
           <circle cx="60" cy="64" r="7" fill="currentColor" fillOpacity="0.18" />
@@ -172,8 +140,56 @@ function computeCardStyle(
 }
 
 export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProps) {
+  const { resolvedTheme } = useTheme();
+  const { lang, dict, interpolate } = useLanguage();
+  const isLight = resolvedTheme === "light";
+
   const stageRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const orbitCards = useMemo<OrbitCardData[]>(() => {
+    const c = dict.landing.orbitCards;
+    return [
+      {
+        kind: "front",
+        numeral: "I",
+        pillar: c[0].pillar,
+        title: c[0].title,
+        xp: interpolate(dict.common.xpAmount, { xp: 40 }),
+        tag: c[0].tag,
+      },
+      { kind: "back", variant: "laurel", numeral: "II" },
+      {
+        kind: "front",
+        numeral: "III",
+        pillar: c[1].pillar,
+        title: c[1].title,
+        xp: interpolate(dict.common.xpAmount, { xp: 55 }),
+        tag: c[1].tag,
+      },
+      { kind: "back", variant: "compass", numeral: "IV" },
+      { kind: "back", variant: "arch", numeral: "V" },
+      {
+        kind: "front",
+        numeral: "VI",
+        pillar: c[2].pillar,
+        title: c[2].title,
+        xp: interpolate(dict.common.xpAmount, { xp: 35 }),
+        tag: c[2].tag,
+      },
+      { kind: "back", variant: "laurel", numeral: "VII" },
+      { kind: "back", variant: "compass", numeral: "VIII" },
+      {
+        kind: "front",
+        numeral: "IX",
+        pillar: c[3].pillar,
+        title: c[3].title,
+        xp: interpolate(dict.common.xpAmount, { xp: 30 }),
+        tag: c[3].tag,
+      },
+      { kind: "back", variant: "arch", numeral: "X" },
+    ];
+  }, [dict, interpolate]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -197,12 +213,12 @@ export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProp
       const scrollP = prefersReducedMotion ? 0 : scrollProgressRef.current;
       const totalAngle = ambientAngle + scrollP * Math.PI * 0.68;
 
-      for (let i = 0; i < ORBIT_CARDS.length; i++) {
+      for (let i = 0; i < CARD_COUNT; i++) {
         const el = cardRefs.current[i];
         if (!el) continue;
         const next = computeCardStyle(
           i,
-          ORBIT_CARDS.length,
+          CARD_COUNT,
           totalAngle,
           scrollP,
           radiusX,
@@ -317,7 +333,11 @@ export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProp
   return (
     <div
       ref={stageRef}
-      aria-label="Orbiting daily quest cards"
+      aria-label={
+        lang === "vi"
+          ? "Các thẻ nhiệm vụ hằng ngày xoay vòng"
+          : "Orbiting daily quest cards"
+      }
       className={`orbit-stage relative mx-auto h-[320px] w-full max-w-[1160px] select-none sm:h-[380px] md:h-[430px] ${className}`}
     >
       {/* Subtle warm elliptical floor glow (pure CSS gradient, zero filter blur) */}
@@ -325,14 +345,15 @@ export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProp
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-10 bottom-4 h-28 rounded-full"
         style={{
-          background:
-            "radial-gradient(ellipse 65% 55% at 50% 50%, rgba(214, 178, 110, 0.14), rgba(245, 166, 35, 0.04) 50%, transparent 78%)",
+          background: isLight
+            ? "radial-gradient(ellipse 65% 55% at 50% 50%, rgba(184, 107, 0, 0.14), rgba(212, 130, 10, 0.04) 50%, transparent 78%)"
+            : "radial-gradient(ellipse 65% 55% at 50% 50%, rgba(214, 178, 110, 0.14), rgba(245, 166, 35, 0.04) 50%, transparent 78%)",
         }}
       />
 
       <div className="orbit-ring h-full w-full">
-        {ORBIT_CARDS.map((card, index) => {
-          const initial = computeCardStyle(index, ORBIT_CARDS.length, 0.12, 0, 340, 170);
+        {orbitCards.map((card, index) => {
+          const initial = computeCardStyle(index, orbitCards.length, 0.12, 0, 340, 170);
 
           if (card.kind === "front") {
             return (
@@ -346,7 +367,11 @@ export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProp
                   opacity: Number(initial.opacity),
                   zIndex: initial.zIndex,
                 }}
-                className="orbit-card h-[204px] w-[144px] rounded-2xl border border-[#D6B26E]/55 bg-[#F6EFE2] p-3.5 text-[#171411] shadow-[0_12px_24px_rgba(0,0,0,0.42)] sm:h-[242px] sm:w-[172px] sm:p-4 md:h-[264px] md:w-[188px]"
+                className={`orbit-card h-[204px] w-[144px] rounded-2xl border p-3.5 sm:h-[242px] sm:w-[172px] sm:p-4 md:h-[264px] md:w-[188px] ${
+                  isLight
+                    ? "border-[#B88B4A]/45 bg-[#FFFDF9] text-[#1E1A16] shadow-[0_14px_28px_rgba(30,26,22,0.14)]"
+                    : "border-[#D6B26E]/55 bg-[#F6EFE2] text-[#171411] shadow-[0_12px_24px_rgba(0,0,0,0.42)]"
+                }`}
               >
                 <div className="flex h-full flex-col justify-between">
                   <div className="flex items-center justify-between border-b border-[#171411]/12 pb-2">
@@ -358,15 +383,15 @@ export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProp
                     </span>
                   </div>
 
-                  <p className="font-editorial my-auto text-[17px] leading-[1.16] font-semibold text-[#171411] sm:text-[20px] md:text-[22px]">
+                  <p className="font-editorial my-auto text-[16px] leading-[1.18] font-semibold text-[#171411] sm:text-[19px] md:text-[21px]">
                     {card.title}
                   </p>
 
                   <div className="flex items-center justify-between border-t border-[#171411]/12 pt-2">
-                    <span className="text-[9px] font-medium tracking-[0.12em] uppercase text-[#5C5349] sm:text-[10px]">
+                    <span className="truncate text-[9px] font-medium tracking-[0.12em] uppercase text-[#5C5349] sm:text-[10px]">
                       {card.tag}
                     </span>
-                    <span className="font-mono-num rounded-full bg-[#171411] px-2 py-0.5 text-[9px] font-medium text-[#F5EFE6] sm:text-[10px]">
+                    <span className="font-mono-num shrink-0 rounded-full bg-[#171411] px-2 py-0.5 text-[9px] font-medium text-[#F5EFE6] sm:text-[10px]">
                       {card.xp}
                     </span>
                   </div>
@@ -386,9 +411,13 @@ export function QuestOrbit({ scrollProgressRef, className = "" }: QuestOrbitProp
                 opacity: Number(initial.opacity),
                 zIndex: initial.zIndex,
               }}
-              className="orbit-card h-[204px] w-[144px] rounded-2xl border border-[#D6B26E]/30 bg-gradient-to-b from-[#231C16] to-[#16120E] p-1.5 shadow-[0_10px_22px_rgba(0,0,0,0.45)] sm:h-[242px] sm:w-[172px] md:h-[264px] md:w-[188px]"
+              className={`orbit-card h-[204px] w-[144px] rounded-2xl border p-1.5 sm:h-[242px] sm:w-[172px] md:h-[264px] md:w-[188px] ${
+                isLight
+                  ? "border-[#B88B4A]/40 bg-gradient-to-b from-[#EDE2CE] to-[#E2D3B8] shadow-[0_12px_24px_rgba(30,26,22,0.12)]"
+                  : "border-[#D6B26E]/30 bg-gradient-to-b from-[#231C16] to-[#16120E] shadow-[0_10px_22px_rgba(0,0,0,0.45)]"
+              }`}
             >
-              <CardBackArtwork variant={card.variant} />
+              <CardBackArtwork variant={card.variant} isLight={isLight} />
             </div>
           );
         })}

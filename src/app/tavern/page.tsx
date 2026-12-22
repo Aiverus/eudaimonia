@@ -32,19 +32,20 @@ import {
 import {
   addDaysToDayKey,
   DAYS_PER_INN_REST_TOKEN,
-  evaluateTimeBudget,
+  evaluateDailyFeasibility,
   getBossCriteriaStatus,
   getLocalDateKey,
   getSkillStatus,
+  getTierLabel,
   getWeeklyPrerequisiteStatus,
   getWeeklyRecalibrationSuggestions,
-  TIER_LABELS,
   type CapacityMode,
   type JudgmentSummary,
   type MilestoneTier,
   type Quest,
 } from "@/lib/engine";
 import { useGame } from "@/components/providers/GameProvider";
+import { useLanguage } from "@/components/providers/PreferencesProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
@@ -53,11 +54,7 @@ import { QuestFocusTimer } from "@/components/quests/QuestFocusTimer";
 import { useStaggerReveal } from "@/lib/motion/useStaggerReveal";
 import { captureFlipRect, playFlipFromRect } from "@/lib/motion/flip";
 
-const CAPACITY_MODES: Array<{ mode: CapacityMode; label: string; factor: string }> = [
-  { mode: "light", label: "Light", factor: "0.7×" },
-  { mode: "standard", label: "Standard", factor: "1×" },
-  { mode: "deep", label: "Deep", factor: "1.25×" },
-];
+const CAPACITY_MODE_ORDER: CapacityMode[] = ["light", "standard", "deep"];
 
 const MidnightCountdown = React.memo(function MidnightCountdown({
   className = "text-xs text-parchment",
@@ -98,6 +95,7 @@ export default function TodayPage() {
 function TodayContent() {
   const {
     state,
+    isTranslatingState,
     swearOath,
     submitQuestProof,
     rerollQuest,
@@ -106,6 +104,7 @@ function TodayContent() {
     activateInnRest,
     settleEveningCampfire,
   } = useGame();
+  const { lang, dict, interpolate } = useLanguage();
 
   const [activeProofQuest, setActiveProofQuest] = useState<Quest | null>(null);
   const handleTimerComplete = useCallback((quest: Quest) => {
@@ -205,13 +204,13 @@ function TodayContent() {
   }, [state]);
 
   const timeBudget = useMemo(
-    () => (state ? evaluateTimeBudget(state, todayKey) : null),
-    [state, todayKey]
+    () => (state ? evaluateDailyFeasibility(state, todayKey, lang) : null),
+    [state, todayKey, lang]
   );
 
   const recalibrationSuggestions = useMemo(
-    () => (state ? getWeeklyRecalibrationSuggestions(state) : []),
-    [state]
+    () => (state ? getWeeklyRecalibrationSuggestions(state, lang) : []),
+    [state, lang]
   );
 
   const dailyRevealKey = useMemo(() => {
@@ -286,16 +285,16 @@ function TodayContent() {
     e.preventDefault();
     const res = rerollQuest(questId);
     if (!res.ok) {
-      showBanner("err", res.error || "Could not swap this quest.");
+      showBanner("err", res.error || dict.tavern.swapFailedToast);
       return;
     }
-    showBanner("ok", "Swapped to a fresh quest for today (1/1 swap used).");
+    showBanner("ok", dict.tavern.swappedToast);
   }
 
   function handleCapacityChange(mode: CapacityMode) {
     changeCapacityMode(mode);
-    const label = CAPACITY_MODES.find((m) => m.mode === mode)?.label ?? mode;
-    showBanner("ok", `Switched to ${label} capacity mode — durations scaled without breaking streaks.`);
+    const label = dict.engine.capacityModes[mode]?.label ?? mode;
+    showBanner("ok", interpolate(dict.tavern.capacitySwitchedToast, { mode: label }));
   }
 
   function handleAddSide(e: React.FormEvent) {
@@ -303,7 +302,7 @@ function TodayContent() {
     if (!sideTitle.trim()) return;
     const fallbackSkillId = sideSkillId || state?.skills[0]?.id;
     if (!fallbackSkillId) {
-      showBanner("err", "No active skill available.");
+      showBanner("err", dict.tavern.noActiveSkillToast);
       return;
     }
     createSideQuest({
@@ -313,17 +312,17 @@ function TodayContent() {
       difficulty: sideDiff,
     });
     setSideTitle("");
-    showBanner("ok", "Extra task added to Today.");
+    showBanner("ok", dict.tavern.sideAddedToast);
   }
 
   function handleScheduleRest(targetDayKey: string) {
     const res = activateInnRest(targetDayKey);
     if (!res.ok) {
-      showBanner("err", res.error || "Could not schedule Planned Rest Day.");
+      showBanner("err", res.error || dict.tavern.restFailedToast);
       return;
     }
     setShowInnModal(false);
-    showBanner("ok", `Planned Rest Day scheduled for ${targetDayKey}. Skill decay & penalties paused.`);
+    showBanner("ok", interpolate(dict.tavern.restScheduledToast, { dayKey: targetDayKey }));
   }
 
   async function handleEveningClose(e: React.FormEvent) {
@@ -354,8 +353,11 @@ function TodayContent() {
         body: JSON.stringify({
           archetypeClass: state.archetypeClass,
           dayStatus: projectedStatus,
-          winNote: winNote.trim() || "Completed daily check-in.",
-          obstacleNote: obstacleNote.trim() || "None noted.",
+          winNote:
+            winNote.trim() ||
+            (lang === "vi" ? "Đã hoàn thành tổng kết hôm nay." : "Completed daily check-in."),
+          obstacleNote:
+            obstacleNote.trim() || (lang === "vi" ? "Không ghi nhận." : "None noted."),
           disciplineRating,
           completedCount,
           missedCount: isInnRestToday ? 0 : missedCount,
@@ -365,6 +367,7 @@ function TodayContent() {
               : projectedStatus === "inn_rest"
               ? state.disciplinedStreak
               : 0,
+          language: lang,
         }),
       });
       if (!verdictRes.ok) return undefined;
@@ -382,10 +385,12 @@ function TodayContent() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               missedQuestTitles: missedList.map((q) => q.title),
-              missedSkillName: missedSkill?.name ?? "Core Skill",
+              missedSkillName:
+                missedSkill?.name ?? (lang === "vi" ? "Kỹ năng cốt lõi" : "Core Skill"),
               missedSkillId: missedSkill?.id ?? primaryMissed.skillId,
               vision5Yr: state.vision5Yr,
               comfortBoundaries: state.comfortBoundaries,
+              language: lang,
             }),
           });
           if (!punRes.ok) return undefined;
@@ -414,8 +419,17 @@ function TodayContent() {
 
     const result = settleEveningCampfire(
       {
-        winNote: winNote.trim() || (isInnRestToday ? "Rested cleanly." : "Closed today."),
-        obstacleNote: obstacleNote.trim() || "None noted.",
+        winNote:
+          winNote.trim() ||
+          (isInnRestToday
+            ? lang === "vi"
+              ? "Đã nghỉ ngơi có kế hoạch."
+              : "Rested cleanly."
+            : lang === "vi"
+            ? "Đã chốt ngày hôm nay."
+            : "Closed today."),
+        obstacleNote:
+          obstacleNote.trim() || (lang === "vi" ? "Không ghi nhận." : "None noted."),
         disciplineRating,
         verdictNote: aiVerdict,
       },
@@ -446,31 +460,40 @@ function TodayContent() {
             className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-lantern/90 hover:text-amber-lantern"
           >
             <span>
-              Chapter {state.activeChapterIndex}: {activeChapter?.title}
+              {interpolate(dict.common.chapterFull, {
+                index: state.activeChapterIndex,
+              })}
+              : {activeChapter?.title}
             </span>
             <ArrowRight className="h-3 w-3" />
           </Link>
           <h1 className="font-display mt-1 text-2xl font-semibold text-parchment sm:text-3xl">
-            Today
+            {dict.tavern.pageTitle}
           </h1>
           <p className="mt-1 line-clamp-1 max-w-lg text-xs text-ash">
-            North Star: &ldquo;{state.vision5Yr}&rdquo;
+            {dict.tavern.northStarPrefix} &ldquo;{state.vision5Yr}&rdquo;
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-[#161310] px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {isTranslatingState && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-lantern/30 bg-amber-lantern/10 px-2.5 py-1 text-[11px] font-medium text-amber-lantern">
+              <RefreshCw className="h-3 w-3 animate-spin" />
+              <span>{dict.common.translatingPlan}</span>
+            </span>
+          )}
+          <div className="inline-flex items-center gap-2 rounded-full border border-tavern-border bg-tavern-surface px-3 py-1.5">
             <Clock className="h-3.5 w-3.5 text-amber-lantern" />
             <MidnightCountdown />
           </div>
           <button
             type="button"
             onClick={() => setShowInnModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#161310] px-3 py-1.5 text-xs text-ash transition-colors hover:border-white/20 hover:text-parchment"
+            className="inline-flex items-center gap-1.5 rounded-full border border-tavern-border bg-tavern-surface px-3 py-1.5 text-xs text-ash transition-colors hover:border-amber-lantern/50 hover:text-parchment"
           >
             <Moon className="h-3.5 w-3.5 text-gold" />
             <span className="font-mono-num text-parchment">{state.innRestTokens}</span>
-            <span className="hidden sm:inline">Rest</span>
+            <span className="hidden sm:inline">{dict.tavern.restButton}</span>
           </button>
         </div>
       </div>
@@ -480,8 +503,8 @@ function TodayContent() {
         <div
           className={`rounded-xl border px-4 py-3 text-xs font-medium ${
             toast.kind === "ok"
-              ? "border-verdant/40 bg-verdant/12 text-[#a4e2ae]"
-              : "border-crimson/45 bg-crimson/12 text-[#ff9b87]"
+              ? "border-verdant/40 bg-verdant/12 text-verdant"
+              : "border-crimson/45 bg-crimson/12 text-crimson"
           }`}
         >
           {toast.text}
@@ -505,35 +528,32 @@ function TodayContent() {
               <div
                 className={`inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider ${
                   verdictSummary?.punishmentTriggered || todaysLog?.status === "missed"
-                    ? "text-[#ff9b87]"
+                    ? "text-crimson"
                     : "text-amber-lantern"
                 }`}
               >
                 <Lock className="h-3.5 w-3.5" />
-                Day Closed • {todayKey}
+                {interpolate(dict.tavern.dayClosedTag, { dayKey: todayKey })}
               </div>
               <h2 className="font-display mt-1 text-xl font-semibold text-parchment">
                 {todaysLog?.status === "inn_rest"
-                  ? "Planned Rest Day — streak protected"
+                  ? dict.tavern.closedRestHeading
                   : verdictSummary?.punishmentTriggered
-                  ? "Recovery step assigned for tomorrow"
+                  ? dict.tavern.closedRecoveryHeading
                   : todaysLog?.status === "disciplined"
-                  ? "All quests completed — streak extended"
+                  ? dict.tavern.closedDisciplinedHeading
                   : todaysLog?.status === "partial"
-                  ? "Partial day — check-in saved"
+                  ? dict.tavern.closedPartialHeading
                   : todaysLog?.status === "missed"
-                  ? "Missed day — streak reset"
-                  : "Today's check-in saved"}
+                  ? dict.tavern.closedMissedHeading
+                  : dict.tavern.closedDefaultHeading}
               </h2>
-              <p className="mt-1 text-xs text-ash">
-                Today&apos;s check-in is locked. Tomorrow&apos;s quests unlock automatically at
-                local midnight.
-              </p>
+              <p className="mt-1 text-xs text-ash">{dict.tavern.closedSubtitle}</p>
             </div>
 
-            <div className="shrink-0 rounded-xl border border-white/10 bg-[#120f0d] px-4 py-2.5 text-right">
+            <div className="shrink-0 rounded-xl border border-tavern-border bg-tavern-bg px-4 py-2.5 text-right">
               <div className="text-[10px] font-medium uppercase tracking-wider text-ash">
-                Next Day Unlocks In
+                {dict.tavern.nextDayUnlocksIn}
               </div>
               <div className="mt-0.5 flex items-center justify-end gap-1.5">
                 <Clock className="h-3.5 w-3.5 text-amber-lantern" />
@@ -549,14 +569,16 @@ function TodayContent() {
           )}
 
           {todaysLog && (
-            <div className="mt-4 grid gap-2.5 rounded-xl border border-white/[0.07] bg-[#120f0d]/80 p-3.5 text-xs sm:grid-cols-2">
+            <div className="mt-4 grid gap-2.5 rounded-xl border border-tavern-border bg-tavern-bg/80 p-3.5 text-xs sm:grid-cols-2">
               <div>
-                <span className="text-[10px] uppercase tracking-wider text-ash">Logged Win</span>
+                <span className="text-[10px] uppercase tracking-wider text-ash">
+                  {dict.tavern.loggedWin}
+                </span>
                 <p className="mt-0.5 text-parchment/90">{todaysLog.winNote}</p>
               </div>
               <div>
                 <span className="text-[10px] uppercase tracking-wider text-ash">
-                  Logged Obstacle
+                  {dict.tavern.loggedObstacle}
                 </span>
                 <p className="mt-0.5 text-parchment/90">{todaysLog.obstacleNote}</p>
               </div>
@@ -564,32 +586,43 @@ function TodayContent() {
           )}
 
           <div className="mt-4 flex flex-wrap items-center gap-2.5 text-xs">
-            <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-verdant">
-              +{todaysLog?.xpEarned ?? verdictSummary?.xpEarnedToday ?? 0} XP
+            <span className="font-mono-num rounded-full bg-tavern-walnut px-3 py-1 text-verdant">
+              {interpolate(dict.common.xpAmount, {
+                xp: todaysLog?.xpEarned ?? verdictSummary?.xpEarnedToday ?? 0,
+              })}
             </span>
             {(todaysLog?.xpDecayed ?? verdictSummary?.xpDecayed ?? 0) > 0 && (
-              <span className="font-mono-num rounded-full bg-crimson/20 px-3 py-1 text-[#ff9b87]">
-                -{todaysLog?.xpDecayed ?? verdictSummary?.xpDecayed} XP decayed
+              <span className="font-mono-num rounded-full bg-crimson/15 px-3 py-1 text-crimson">
+                {interpolate(dict.tavern.xpDecayedBadge, {
+                  xp: todaysLog?.xpDecayed ?? verdictSummary?.xpDecayed ?? 0,
+                })}
               </span>
             )}
-            <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-parchment">
-              {todaysLog?.completedCount ?? completedCount}/
-              {todaysLog ? todaysLog.completedCount + todaysLog.missedCount : todaysDailies.length}{" "}
-              quests
+            <span className="font-mono-num rounded-full bg-tavern-walnut px-3 py-1 text-parchment">
+              {interpolate(dict.tavern.questsCountBadge, {
+                done: todaysLog?.completedCount ?? completedCount,
+                total: todaysLog
+                  ? todaysLog.completedCount + todaysLog.missedCount
+                  : todaysDailies.length,
+              })}
             </span>
             {todaysLog && (
-              <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-ash">
-                Discipline {todaysLog.disciplineRating}/5
+              <span className="font-mono-num rounded-full bg-tavern-walnut px-3 py-1 text-ash">
+                {interpolate(dict.tavern.disciplineBadge, {
+                  rating: todaysLog.disciplineRating,
+                })}
               </span>
             )}
-            <span className="font-mono-num rounded-full bg-white/[0.06] px-3 py-1 text-amber-lantern">
-              {state.disciplinedStreak}d streak
+            <span className="font-mono-num rounded-full bg-tavern-walnut px-3 py-1 text-amber-lantern">
+              {interpolate(dict.tavern.streakBadge, {
+                streak: state.disciplinedStreak,
+              })}
             </span>
             <Link
               href="/log"
               className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-amber-lantern hover:underline"
             >
-              See habit insights <ArrowRight className="h-3.5 w-3.5" />
+              {dict.tavern.seeHabitInsights} <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </TavernCard>
@@ -606,16 +639,20 @@ function TodayContent() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-lantern">
-                    Weekly Recalibration Suggestion
+                    {dict.tavern.recalibrationTitle}
                   </span>
                   {topRecalibration.missedCount > 0 && (
-                    <span className="font-mono-num rounded-full bg-crimson/15 px-2 py-0.5 text-[10px] text-[#ff9b87]">
-                      {topRecalibration.missedCount} missed (7d)
+                    <span className="font-mono-num rounded-full bg-crimson/15 px-2 py-0.5 text-[10px] text-crimson">
+                      {interpolate(dict.tavern.missed7dBadge, {
+                        count: topRecalibration.missedCount,
+                      })}
                     </span>
                   )}
                   {topRecalibration.avgDiscipline > 0 && (
-                    <span className="font-mono-num rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-ash">
-                      Avg discipline {topRecalibration.avgDiscipline}/5
+                    <span className="font-mono-num rounded-full bg-tavern-walnut px-2 py-0.5 text-[10px] text-ash">
+                      {interpolate(dict.tavern.avgDisciplineBadge, {
+                        avg: topRecalibration.avgDiscipline,
+                      })}
                     </span>
                   )}
                 </div>
@@ -631,18 +668,19 @@ function TodayContent() {
                       handleCapacityChange(topRecalibration.recommendedMode);
                       setDismissedRecalibration(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-lantern px-3 py-1.5 text-xs font-semibold text-[#14100b] transition-opacity hover:opacity-90"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-lantern px-3 py-1.5 text-xs font-semibold text-tavern-surface transition-opacity hover:opacity-90"
                   >
-                    Apply{" "}
-                    {CAPACITY_MODES.find((m) => m.mode === topRecalibration.recommendedMode)
-                      ?.label ?? topRecalibration.recommendedMode}{" "}
-                    Mode
+                    {interpolate(dict.tavern.applyModeCta, {
+                      mode:
+                        dict.engine.capacityModes[topRecalibration.recommendedMode]
+                          ?.label ?? topRecalibration.recommendedMode,
+                    })}
                   </button>
                   <Link
                     href="/tree#reality-calibration"
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-3 py-1.5 text-xs font-medium text-parchment transition-colors hover:border-amber-lantern/60 hover:text-amber-lantern"
+                    className="inline-flex items-center gap-1 rounded-lg border border-tavern-border px-3 py-1.5 text-xs font-medium text-parchment transition-colors hover:border-amber-lantern/60 hover:text-amber-lantern"
                   >
-                    Adjust in 5-Year Path
+                    {dict.tavern.adjustInPath}
                     <ArrowRight className="h-3 w-3" />
                   </Link>
                 </div>
@@ -651,8 +689,8 @@ function TodayContent() {
             <button
               type="button"
               onClick={() => setDismissedRecalibration(true)}
-              aria-label="Dismiss recalibration suggestion"
-              className="rounded-lg p-1 text-ash hover:bg-white/5 hover:text-parchment"
+              aria-label={dict.tavern.dismissRecalibrationAria}
+              className="rounded-lg p-1 text-ash hover:bg-tavern-walnut hover:text-parchment"
             >
               <X className="h-4 w-4" />
             </button>
@@ -665,9 +703,9 @@ function TodayContent() {
         <TavernCard variant="crimson" className="p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#ff9b87]">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-crimson">
                 <Lock className="h-3.5 w-3.5" />
-                Missed-Day Recovery Step
+                {dict.tavern.recoveryBannerTag}
               </div>
               <h2 className="font-display text-lg font-semibold text-parchment">
                 {activePunishment.title}
@@ -679,10 +717,10 @@ function TodayContent() {
             <button
               type="button"
               onClick={() => setActiveProofQuest(activePunishment)}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#d95b43] px-4 py-2.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-crimson px-4 py-2.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
             >
               <ShieldAlert className="h-4 w-4" />
-              Complete Recovery Step
+              {dict.tavern.completeRecoveryCta}
             </button>
           </div>
         </TavernCard>
@@ -693,8 +731,7 @@ function TodayContent() {
         <TavernCard variant="amber" className="flex items-center gap-3 p-4 text-xs">
           <Moon className="h-4 w-4 shrink-0 text-amber-lantern" />
           <span className="text-parchment/90">
-            <strong>Planned Rest Day active today</strong> ({todayKey}) — skill decay and
-            missed-day penalties are paused.
+            {interpolate(dict.tavern.restActiveBanner, { dayKey: todayKey })}
           </span>
         </TavernCard>
       )}
@@ -705,28 +742,32 @@ function TodayContent() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-base font-semibold text-parchment">
-                Daily Focus ({completedCount}/{todaysDailies.length})
+                {interpolate(dict.tavern.dailyFocusTitle, {
+                  done: completedCount,
+                  total: todaysDailies.length,
+                })}
               </h2>
               <span
                 className={`font-mono-num inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] ${
                   timeBudget.overBudget
                     ? "border-amber-lantern/45 bg-amber-lantern/12 text-amber-lantern"
-                    : "border-white/[0.08] bg-[#120f0d] text-ash"
+                    : "border-tavern-border bg-tavern-bg text-ash"
                 }`}
               >
                 <Gauge className="h-3 w-3" />
-                {timeBudget.totalMinutes}m / {timeBudget.budgetMinutes}m budget
+                {interpolate(dict.tavern.budgetPill, {
+                  total: timeBudget.totalMinutes,
+                  budget: timeBudget.budgetMinutes,
+                })}
               </span>
               {isDayClosed && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-ash">
-                  <Lock className="h-2.5 w-2.5" /> Locked until midnight
+                <span className="inline-flex items-center gap-1 rounded-full bg-tavern-walnut px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-ash">
+                  <Lock className="h-2.5 w-2.5" /> {dict.tavern.lockedUntilMidnight}
                 </span>
               )}
             </div>
             <p className="mt-0.5 text-xs text-ash">
-              {isDayClosed
-                ? "Today's quests are saved. Rest up until midnight rolls over."
-                : "Tap any quest to log concrete proof and earn XP toward your skills."}
+              {isDayClosed ? dict.tavern.dailyClosedHint : dict.tavern.dailyOpenHint}
             </p>
           </div>
 
@@ -735,11 +776,11 @@ function TodayContent() {
               type="button"
               onClick={() => {
                 swearOath();
-                showBanner("ok", "Today's focus locked in until midnight.");
+                showBanner("ok", dict.tavern.commitmentLockedToast);
               }}
               className="rounded-full border border-amber-lantern/35 bg-amber-lantern/10 px-3 py-1 text-[11px] font-medium text-amber-lantern transition-colors hover:bg-amber-lantern/20"
             >
-              Lock commitment
+              {dict.tavern.lockCommitment}
             </button>
           )}
         </div>
@@ -750,7 +791,7 @@ function TodayContent() {
             className={`mt-4 flex flex-col justify-between gap-3 rounded-xl border px-3.5 py-2.5 sm:flex-row sm:items-center ${
               timeBudget.overBudget
                 ? "border-amber-lantern/40 bg-amber-lantern/10"
-                : "border-white/[0.08] bg-[#120f0d]"
+                : "border-tavern-border bg-tavern-bg"
             }`}
           >
             <div className="flex items-start gap-2 text-xs">
@@ -760,40 +801,37 @@ function TodayContent() {
                 }`}
               />
               <span className={timeBudget.overBudget ? "text-parchment/95" : "text-ash"}>
-                {timeBudget.overBudget ? (
-                  <>
-                    Today&apos;s plan is{" "}
-                    <strong className="font-mono-num text-amber-lantern">
-                      +{timeBudget.overByMinutes}m
-                    </strong>{" "}
-                    over your {timeBudget.budgetMinutes}m budget. Scale capacity without breaking
-                    your streak:
-                  </>
-                ) : (
-                  <>
-                    Capacity mode active:{" "}
-                    <strong className="capitalize text-parchment">{timeBudget.mode}</strong> (
-                    {timeBudget.totalMinutes}m fits your {timeBudget.budgetMinutes}m budget).
-                  </>
-                )}
+                {timeBudget.overBudget
+                  ? interpolate(dict.tavern.overBudgetNotice, {
+                      overBy: timeBudget.overByMinutes,
+                      budget: timeBudget.budgetMinutes,
+                    })
+                  : interpolate(dict.tavern.capacityActiveNotice, {
+                      mode:
+                        dict.engine.capacityModes[timeBudget.mode]?.label ??
+                        timeBudget.mode,
+                      total: timeBudget.totalMinutes,
+                      budget: timeBudget.budgetMinutes,
+                    })}
               </span>
             </div>
 
-            <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-[#110e0c] p-0.5">
-              {CAPACITY_MODES.map((opt) => {
-                const active = timeBudget.mode === opt.mode;
+            <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-tavern-border bg-tavern-bg p-0.5">
+              {CAPACITY_MODE_ORDER.map((mode) => {
+                const active = timeBudget.mode === mode;
+                const label = dict.engine.capacityModes[mode]?.label ?? mode;
                 return (
                   <button
-                    key={opt.mode}
+                    key={mode}
                     type="button"
-                    onClick={() => handleCapacityChange(opt.mode)}
+                    onClick={() => handleCapacityChange(mode)}
                     className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
                       active
-                        ? "bg-amber-lantern text-[#14100b]"
+                        ? "bg-amber-lantern text-tavern-surface"
                         : "text-ash hover:text-parchment"
                     }`}
                   >
-                    {opt.label}
+                    {label}
                   </button>
                 );
               })}
@@ -804,7 +842,7 @@ function TodayContent() {
         {/* Masked GPU clip-path progress bar */}
         <div
           role="progressbar"
-          aria-label="Daily focus completion"
+          aria-label={dict.tavern.dailyProgressAria}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(progressRatio * 100)}
@@ -847,7 +885,7 @@ function TodayContent() {
                     : isFocused
                     ? "eu-card-elevate eu-card-active p-5"
                     : done
-                    ? "border border-verdant/25 bg-verdant/[0.05] p-4"
+                    ? "border border-verdant/25 bg-verdant/[0.06] p-4"
                     : "eu-card-elevate p-4"
                 }`}
               >
@@ -855,15 +893,15 @@ function TodayContent() {
                   type="button"
                   disabled={locked}
                   onClick={() => setActiveProofQuest(quest)}
-                  aria-label={`Complete ${quest.title}`}
+                  aria-label={`${dict.common.done}: ${quest.title}`}
                   className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${
                     done
-                      ? "border-verdant bg-verdant text-[#0f0d0b]"
+                      ? "border-verdant bg-verdant text-tavern-surface"
                       : isDayClosed
-                      ? "border-white/15 bg-transparent opacity-50"
+                      ? "border-tavern-border bg-transparent opacity-50"
                       : isFocused
                       ? "border-amber-lantern/70 bg-amber-lantern/10 hover:border-amber-lantern"
-                      : "border-white/25 bg-transparent hover:border-amber-lantern"
+                      : "border-tavern-border bg-transparent hover:border-amber-lantern"
                   }`}
                 >
                   {done && <Check className="h-3.5 w-3.5 stroke-[3]" />}
@@ -872,7 +910,7 @@ function TodayContent() {
                 <div className="min-w-0 flex-1">
                   {isFocused && (
                     <div className="mb-1.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-amber-lantern">
-                      <span>Active Focus Session</span>
+                      <span>{dict.tavern.activeFocusSession}</span>
                     </div>
                   )}
 
@@ -886,8 +924,6 @@ function TodayContent() {
                           ? "text-ash line-through"
                           : isDayClosed
                           ? "text-ash"
-                          : isFocused
-                          ? "text-parchment hover:text-amber-lantern"
                           : "text-parchment hover:text-amber-lantern"
                       }`}
                     >
@@ -899,9 +935,9 @@ function TodayContent() {
                           <button
                             type="button"
                             onClick={(e) => handleRerollQuest(e, quest.id)}
-                            title="Swap quest once today (1x/day)"
-                            aria-label={`Swap ${quest.title}`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.07] bg-[#161310] text-ash transition-colors hover:border-white/20 hover:text-amber-lantern"
+                            title={dict.tavern.swapQuestTitle}
+                            aria-label={`${dict.tavern.swapQuestTitle}: ${quest.title}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-tavern-border bg-tavern-bg text-ash transition-colors hover:border-amber-lantern/50 hover:text-amber-lantern"
                           >
                             <RefreshCw className="h-3 w-3" />
                           </button>
@@ -917,43 +953,44 @@ function TodayContent() {
                         onActiveQuestChange={handleActiveQuestChange}
                       />
                       <span className="eu-reveal-meta font-mono-num tabular-nums min-w-[34px] shrink-0 text-right text-xs text-amber-lantern/90">
-                        +{quest.xpReward}
+                        {interpolate(dict.common.xpShort, { xp: quest.xpReward })}
                       </span>
                     </div>
                   </div>
 
                   {quest.servesGoal && (
                     <div className="mt-1 text-[11px] text-ash/85">
-                      <span className="text-amber-lantern/75">Serves:</span> {quest.servesGoal}
+                      <span className="text-amber-lantern/75">
+                        {dict.tavern.servesPrefix}
+                      </span>{" "}
+                      {quest.servesGoal}
                     </div>
                   )}
 
                   <div className="eu-reveal-meta mt-1 flex flex-wrap items-center gap-2 text-xs text-ash">
                     <span>{skill?.name}</span>
                     {alreadyRerolled && !done && (
-                      <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] text-ash/80">
-                        Swapped today
+                      <span className="rounded-full bg-tavern-walnut px-2 py-0.5 text-[10px] text-ash">
+                        {dict.tavern.swappedToday}
                       </span>
                     )}
                     {needsAttention && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-[#ff9b87]">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-crimson">
                         <AlertTriangle className="h-3 w-3" />
-                        Needs practice soon
+                        {dict.tavern.needsPracticeSoon}
                       </span>
                     )}
                   </div>
 
                   {isFocused && (
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3 text-xs">
-                      <span className="text-ash">
-                        Focus on this single step until the timer ends, or log proof as soon as it&apos;s done.
-                      </span>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-tavern-border pt-3 text-xs">
+                      <span className="text-ash">{dict.tavern.activeFocusHint}</span>
                       <button
                         type="button"
                         onClick={() => setActiveProofQuest(quest)}
-                        className="shrink-0 rounded-lg border border-amber-lantern/40 bg-amber-lantern/12 px-3 py-1 text-[11px] font-medium text-amber-lantern transition-colors hover:bg-amber-lantern hover:text-[#14100b]"
+                        className="shrink-0 rounded-lg border border-amber-lantern/40 bg-amber-lantern/12 px-3 py-1 text-[11px] font-medium text-amber-lantern transition-colors hover:bg-amber-lantern hover:text-tavern-surface"
                       >
-                        Log Proof
+                        {dict.tavern.logProof}
                       </button>
                     </div>
                   )}
@@ -978,7 +1015,7 @@ function TodayContent() {
             aria-expanded={showCheckIn}
             aria-controls="evening-checkin-form"
             onClick={() => setShowCheckIn((v) => !v)}
-            className="flex w-full items-center justify-between p-5 text-left transition-colors hover:bg-white/[0.02]"
+            className="flex w-full items-center justify-between p-5 text-left transition-colors hover:bg-tavern-walnut/40"
           >
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-lantern/12 text-amber-lantern">
@@ -986,10 +1023,10 @@ function TodayContent() {
               </span>
               <div>
                 <div className="font-display text-sm font-semibold text-parchment">
-                  Evening Check-In &amp; Close Day
+                  {dict.tavern.eveningCheckInTitle}
                 </div>
                 <div className="text-xs text-ash">
-                  60-second reflection • Feeds your habit pattern insights
+                  {dict.tavern.eveningCheckInSubtitle}
                 </div>
               </div>
             </div>
@@ -1004,28 +1041,27 @@ function TodayContent() {
             <form
               id="evening-checkin-form"
               onSubmit={handleEveningClose}
-              className="space-y-4 border-t border-white/[0.07] p-5"
+              className="space-y-4 border-t border-tavern-border p-5"
             >
               {!isInnRestToday && todaysDailies.length === 0 ? (
-                <div className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-ash">
+                <div className="flex items-start gap-2 rounded-xl border border-tavern-border bg-tavern-bg p-3 text-xs text-ash">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ash" />
-                  <span>
-                    No daily quests scheduled for today. Closing will save your reflection cleanly.
-                  </span>
+                  <span>{dict.tavern.noDailiesNotice}</span>
                 </div>
               ) : !isInnRestToday && missedCount === 0 ? (
-                <div className="flex items-start gap-2 rounded-xl border border-verdant/35 bg-verdant/10 p-3 text-xs text-[#a4e2ae]">
+                <div className="flex items-start gap-2 rounded-xl border border-verdant/35 bg-verdant/10 p-3 text-xs text-verdant">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-verdant" />
-                  <span>
-                    All daily quests complete — closing today will extend your streak.
-                  </span>
+                  <span>{dict.tavern.allDoneNotice}</span>
                 </div>
               ) : !isInnRestToday && missedCount > 0 ? (
-                <div className="flex items-start gap-2 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-xs text-[#ffb09e]">
+                <div className="flex items-start gap-2 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-xs text-crimson">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
-                    {missedCount} daily quest{missedCount === 1 ? "" : "s"} still open. Closing
-                    today now will assign a missed-day recovery step until completed.
+                    {missedCount === 1
+                      ? dict.tavern.openQuestSingularNotice
+                      : interpolate(dict.tavern.openQuestsNotice, {
+                          count: missedCount,
+                        })}
                   </span>
                 </div>
               ) : null}
@@ -1037,7 +1073,7 @@ function TodayContent() {
                       htmlFor="tavern-win-note"
                       className="block text-xs font-medium text-ash"
                     >
-                      One win today
+                      {dict.tavern.winLabel}
                     </label>
                     <span className="font-mono-num text-[11px] text-ash">
                       {winNote.length}/600
@@ -1050,8 +1086,8 @@ function TodayContent() {
                     maxLength={600}
                     value={winNote}
                     onChange={(e) => setWinNote(e.target.value)}
-                    placeholder="What went well?"
-                    className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                    placeholder={dict.tavern.winPlaceholder}
+                    className="w-full rounded-xl border border-tavern-border bg-tavern-bg px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
                   />
                 </div>
                 <div>
@@ -1060,7 +1096,7 @@ function TodayContent() {
                       htmlFor="tavern-obstacle-note"
                       className="block text-xs font-medium text-ash"
                     >
-                      Main obstacle or trigger
+                      {dict.tavern.obstacleLabel}
                     </label>
                     <span className="font-mono-num text-[11px] text-ash">
                       {obstacleNote.length}/600
@@ -1073,15 +1109,15 @@ function TodayContent() {
                     maxLength={600}
                     value={obstacleNote}
                     onChange={(e) => setObstacleNote(e.target.value)}
-                    placeholder="What slowed you down? (Used for pattern detection)"
-                    className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                    placeholder={dict.tavern.obstaclePlaceholder}
+                    className="w-full rounded-xl border border-tavern-border bg-tavern-bg px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-ash">Discipline:</span>
+                  <span className="text-xs text-ash">{dict.tavern.disciplineLabel}</span>
                   {[1, 2, 3, 4, 5].map((r) => (
                     <button
                       key={r}
@@ -1090,7 +1126,7 @@ function TodayContent() {
                       className={`flex h-8 w-8 items-center justify-center rounded-lg border text-xs font-semibold transition-colors ${
                         r <= disciplineRating
                           ? "border-amber-lantern/60 bg-amber-lantern/15 text-amber-lantern"
-                          : "border-white/10 bg-[#110e0c] text-ash"
+                          : "border-tavern-border bg-tavern-bg text-ash"
                       }`}
                     >
                       {r}
@@ -1101,10 +1137,12 @@ function TodayContent() {
                 <button
                   type="submit"
                   disabled={settling}
-                  className="inline-flex items-center gap-2 rounded-xl bg-amber-lantern px-5 py-2.5 text-xs font-semibold text-[#14100b] transition-opacity hover:opacity-90 disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-lantern px-5 py-2.5 text-xs font-semibold text-tavern-surface transition-opacity hover:opacity-90 disabled:opacity-60"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  {settling ? "Closing Day..." : `Close ${todayKey}`}
+                  {settling
+                    ? dict.tavern.closingDay
+                    : interpolate(dict.tavern.closeDayCta, { dayKey: todayKey })}
                 </button>
               </div>
             </form>
@@ -1125,10 +1163,10 @@ function TodayContent() {
           >
             <span className="inline-flex items-center gap-2">
               <Crown className="h-3.5 w-3.5 text-amber-lantern" />
-              Chapter Milestone &amp; Weekly Challenge
+              {dict.tavern.milestonesDrawerTitle}
               {state.punishmentLocked && (
-                <span className="rounded-full bg-crimson/20 px-2 py-0.5 text-[10px] text-[#ff9b87]">
-                  Locked
+                <span className="rounded-full bg-crimson/15 px-2 py-0.5 text-[10px] text-crimson">
+                  {dict.common.locked}
                 </span>
               )}
             </span>
@@ -1142,11 +1180,11 @@ function TodayContent() {
           {showMilestonesDrawer && (
             <div
               id="milestones-drawer"
-              className="grid gap-3 border-t border-white/[0.07] p-5 sm:grid-cols-2"
+              className="grid gap-3 border-t border-tavern-border p-5 sm:grid-cols-2"
             >
               {activeBosses.map((boss) => {
                 const done = boss.status === "completed";
-                const bossCriteria = getBossCriteriaStatus(state, boss);
+                const bossCriteria = getBossCriteriaStatus(state, boss, undefined, lang);
                 const bossTier = (boss.tier ??
                   Math.min(4, Math.max(1, boss.chapterIndex))) as MilestoneTier;
                 const bossRatio =
@@ -1157,15 +1195,17 @@ function TodayContent() {
                 return (
                   <div
                     key={boss.id}
-                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#120f0d] p-4"
+                    className="flex flex-col justify-between rounded-xl border border-tavern-border bg-tavern-bg p-4"
                   >
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-medium uppercase tracking-wider text-amber-lantern">
-                          90-Day Chapter Milestone • +{boss.xpReward} XP
+                          {interpolate(dict.tavern.chapterMilestoneBadge, {
+                            xp: boss.xpReward,
+                          })}
                         </span>
                         <span className="rounded-full border border-amber-lantern/35 bg-amber-lantern/12 px-2 py-0.5 text-[10px] font-medium text-amber-lantern">
-                          {TIER_LABELS[bossTier]}
+                          {getTierLabel(bossTier, lang)}
                         </span>
                       </div>
                       <h3 className="mt-1.5 text-sm font-semibold text-parchment">{boss.title}</h3>
@@ -1174,19 +1214,23 @@ function TodayContent() {
                       {/* Live X / 4 criteria met progress bar */}
                       <div className="mt-3">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-ash">Deliverable readiness</span>
+                          <span className="text-ash">
+                            {dict.tavern.deliverableReadiness}
+                          </span>
                           <span
                             className={`font-mono-num font-medium ${
                               done || bossCriteria.allMet ? "text-verdant" : "text-amber-lantern"
                             }`}
                           >
-                            {done ? bossCriteria.totalCount : bossCriteria.metCount} /{" "}
-                            {bossCriteria.totalCount} criteria met
+                            {interpolate(dict.tavern.criteriaMet, {
+                              met: done ? bossCriteria.totalCount : bossCriteria.metCount,
+                              total: bossCriteria.totalCount,
+                            })}
                           </span>
                         </div>
                         <div
                           role="progressbar"
-                          aria-label={`${boss.title} deliverable readiness`}
+                          aria-label={`${boss.title} — ${dict.tavern.deliverableReadiness}`}
                           aria-valuemin={0}
                           aria-valuemax={100}
                           aria-valuenow={Math.round((done ? 1 : bossRatio) * 100)}
@@ -1206,13 +1250,13 @@ function TodayContent() {
                       type="button"
                       disabled={done || state.punishmentLocked}
                       onClick={() => setActiveProofQuest(boss)}
-                      className="mt-4 w-full rounded-lg border border-amber-lantern/40 bg-amber-lantern/10 px-3 py-2 text-xs font-medium text-amber-lantern transition-colors hover:bg-amber-lantern hover:text-[#14100b] disabled:opacity-40"
+                      className="mt-4 w-full rounded-lg border border-amber-lantern/40 bg-amber-lantern/10 px-3 py-2 text-xs font-medium text-amber-lantern transition-colors hover:bg-amber-lantern hover:text-tavern-surface disabled:opacity-40"
                     >
                       {done
-                        ? "Completed"
+                        ? dict.common.completed
                         : state.punishmentLocked
-                        ? "Complete Recovery Step to Unlock"
-                        : "Submit Deliverable Proof"}
+                        ? dict.tavern.completeRecoveryToUnlock
+                        : dict.tavern.submitDeliverableProof}
                     </button>
                   </div>
                 );
@@ -1224,22 +1268,27 @@ function TodayContent() {
                 return (
                   <div
                     key={wq.id}
-                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#120f0d] p-4"
+                    className="flex flex-col justify-between rounded-xl border border-tavern-border bg-tavern-bg p-4"
                   >
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-gold">
                           <Sparkles className="h-3 w-3" />
-                          Weekly Challenge • +{wq.xpReward} XP
+                          {interpolate(dict.tavern.weeklyChallengeBadge, {
+                            xp: wq.xpReward,
+                          })}
                         </span>
                         <span
                           className={`font-mono-num rounded-full px-2 py-0.5 text-[10px] ${
                             prereq.met
                               ? "bg-verdant/15 text-verdant"
-                              : "bg-white/[0.06] text-ash"
+                              : "bg-tavern-walnut text-ash"
                           }`}
                         >
-                          {prereq.completedCount}/{prereq.requiredCount} dailies
+                          {interpolate(dict.tavern.weeklyDailiesBadge, {
+                            done: prereq.completedCount,
+                            required: prereq.requiredCount,
+                          })}
                         </span>
                       </div>
                       <h3 className="mt-1.5 text-sm font-semibold text-parchment">{wq.title}</h3>
@@ -1249,9 +1298,9 @@ function TodayContent() {
                       type="button"
                       disabled={done || state.punishmentLocked}
                       onClick={() => setActiveProofQuest(wq)}
-                      className="mt-4 w-full rounded-lg border border-white/15 px-3 py-2 text-xs font-medium text-parchment hover:border-amber-lantern disabled:opacity-40"
+                      className="mt-4 w-full rounded-lg border border-tavern-border px-3 py-2 text-xs font-medium text-parchment transition-colors hover:border-amber-lantern disabled:opacity-40"
                     >
-                      {done ? "Completed" : "Log Measurable Proof"}
+                      {done ? dict.common.completed : dict.tavern.logMeasurableProof}
                     </button>
                   </div>
                 );
@@ -1271,7 +1320,9 @@ function TodayContent() {
           >
             <span className="inline-flex items-center gap-2">
               <Plus className="h-3.5 w-3.5 text-ash" />
-              Optional Extra Tasks ({sideQuests.length})
+              {interpolate(dict.tavern.sideDrawerTitle, {
+                count: sideQuests.length,
+              })}
             </span>
             {showSideDrawer ? (
               <ChevronUp className="h-4 w-4" />
@@ -1282,7 +1333,7 @@ function TodayContent() {
 
           <div
             id="side-quests-drawer"
-            className={`space-y-3 border-t border-white/[0.07] p-5 ${
+            className={`space-y-3 border-t border-tavern-border p-5 ${
               showSideDrawer ? "" : "hidden"
             }`.trim()}
           >
@@ -1290,17 +1341,17 @@ function TodayContent() {
               <input
                 type="text"
                 required
-                aria-label="Extra task title"
+                aria-label={dict.tavern.sideTitleAria}
                 value={sideTitle}
                 onChange={(e) => setSideTitle(e.target.value)}
-                placeholder="Add an optional bonus task..."
-                className="flex-1 rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                placeholder={dict.tavern.sideInputPlaceholder}
+                className="flex-1 rounded-xl border border-tavern-border bg-tavern-bg px-3.5 py-2 text-xs text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
               />
               <select
-                aria-label="Extra task skill"
+                aria-label={dict.tavern.sideSkillAria}
                 value={sideSkillId || state.skills[0]?.id}
                 onChange={(e) => setSideSkillId(e.target.value)}
-                className="rounded-xl border border-white/10 bg-[#110e0c] px-3 py-2 text-xs text-parchment"
+                className="rounded-xl border border-tavern-border bg-tavern-bg px-3 py-2 text-xs text-parchment"
               >
                 {state.skills.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -1309,20 +1360,26 @@ function TodayContent() {
                 ))}
               </select>
               <select
-                aria-label="Extra task difficulty"
+                aria-label={dict.tavern.sideDiffAria}
                 value={sideDiff}
                 onChange={(e) => setSideDiff(e.target.value as "easy" | "medium" | "hard")}
-                className="rounded-xl border border-white/10 bg-[#110e0c] px-3 py-2 text-xs text-parchment"
+                className="rounded-xl border border-tavern-border bg-tavern-bg px-3 py-2 text-xs text-parchment"
               >
-                <option value="easy">+25 XP</option>
-                <option value="medium">+45 XP</option>
-                <option value="hard">+75 XP</option>
+                <option value="easy">
+                  {interpolate(dict.common.xpAmount, { xp: 25 })}
+                </option>
+                <option value="medium">
+                  {interpolate(dict.common.xpAmount, { xp: 45 })}
+                </option>
+                <option value="hard">
+                  {interpolate(dict.common.xpAmount, { xp: 75 })}
+                </option>
               </select>
               <button
                 type="submit"
-                className="rounded-xl bg-white/[0.08] px-4 py-2 text-xs font-medium text-parchment hover:bg-white/[0.14]"
+                className="rounded-xl bg-tavern-walnut px-4 py-2 text-xs font-medium text-parchment transition-colors hover:bg-amber-lantern/20"
               >
-                Add
+                {dict.common.add}
               </button>
             </form>
 
@@ -1362,9 +1419,9 @@ function TodayContent() {
                       <button
                         type="button"
                         onClick={() => setActiveProofQuest(q)}
-                        className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-parchment hover:border-amber-lantern"
+                        className="rounded-lg border border-tavern-border px-2.5 py-1 text-[11px] text-parchment transition-colors hover:border-amber-lantern"
                       >
-                        Done (+{q.xpReward})
+                        {interpolate(dict.tavern.sideDoneCta, { xp: q.xpReward })}
                       </button>
                     )}
                   </div>
@@ -1389,9 +1446,14 @@ function TodayContent() {
               if (lvlEvent) {
                 showBanner("ok", lvlEvent.title);
               } else if (activeProofQuest.type === "punishment") {
-                showBanner("ok", "Recovery step completed! Milestones unlocked.");
+                showBanner("ok", dict.tavern.recoveryCompletedToast);
               } else {
-                showBanner("ok", `Completed (+${activeProofQuest.xpReward} XP)`);
+                showBanner(
+                  "ok",
+                  interpolate(dict.tavern.questCompletedToast, {
+                    xp: activeProofQuest.xpReward,
+                  })
+                );
               }
             }
             return res;
@@ -1401,33 +1463,41 @@ function TodayContent() {
 
       {/* Planned Rest Day Modal */}
       {showInnModal && (
-        <ModalPortal onClose={() => setShowInnModal(false)} ariaLabel="Planned Rest Day">
+        <ModalPortal
+          onClose={() => setShowInnModal(false)}
+          ariaLabel={dict.tavern.restModalTitle}
+        >
           <TavernCard variant="elevated" className="my-auto w-full max-w-md p-6">
             <div className="flex items-center gap-2.5">
               <Moon className="h-5 w-5 text-amber-lantern" />
-              <h2 className="font-display text-lg font-semibold text-parchment">Planned Rest Day</h2>
+              <h2 className="font-display text-lg font-semibold text-parchment">
+                {dict.tavern.restModalTitle}
+              </h2>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-ash">
-              Earn 1 Planned Rest Day every {DAYS_PER_INN_REST_TOKEN} consistent days (max 3).
-              Schedule it <strong className="text-parchment">in advance</strong> for exams, travel,
-              or sick days to pause skill decay and missed-day penalties.
+              {interpolate(dict.tavern.restModalBody, {
+                days: DAYS_PER_INN_REST_TOKEN,
+              })}
             </p>
-            <div className="mt-4 rounded-xl bg-[#110e0c] p-3.5 text-xs">
+            <div className="mt-4 rounded-xl border border-tavern-border bg-tavern-bg p-3.5 text-xs">
               <div className="flex justify-between">
-                <span className="text-ash">Available Rest Days</span>
+                <span className="text-ash">{dict.tavern.availableRestDays}</span>
                 <span className="font-mono-num font-semibold text-amber-lantern">
                   {state.innRestTokens} / 3
                 </span>
               </div>
               <div className="mt-1.5 flex justify-between">
-                <span className="text-ash">Next Rest Day Progress</span>
+                <span className="text-ash">{dict.tavern.nextRestProgress}</span>
                 <span className="font-mono-num text-parchment">
-                  {state.disciplinedDaysTowardsToken} / {DAYS_PER_INN_REST_TOKEN} days
+                  {interpolate(dict.tavern.daysProgress, {
+                    current: state.disciplinedDaysTowardsToken,
+                    target: DAYS_PER_INN_REST_TOKEN,
+                  })}
                 </span>
               </div>
               {hasScheduledRest && state.innRestScheduledForDayKey && (
                 <div className="mt-1.5 flex justify-between">
-                  <span className="text-ash">Scheduled Rest Date</span>
+                  <span className="text-ash">{dict.tavern.scheduledRestDate}</span>
                   <span className="font-mono-num font-medium text-verdant">
                     {state.innRestScheduledForDayKey}
                   </span>
@@ -1441,17 +1511,17 @@ function TodayContent() {
                   state.innRestTokens <= 0 || isInnRestToday || isDayClosed || hasScheduledRest
                 }
                 onClick={() => handleScheduleRest(todayKey)}
-                className="rounded-xl border border-white/12 bg-white/[0.03] px-3 py-2.5 text-xs font-medium text-parchment hover:border-amber-lantern disabled:opacity-40"
+                className="rounded-xl border border-tavern-border bg-tavern-bg px-3 py-2.5 text-xs font-medium text-parchment transition-colors hover:border-amber-lantern disabled:opacity-40"
               >
-                Pause Today
+                {dict.tavern.pauseToday}
               </button>
               <button
                 type="button"
                 disabled={state.innRestTokens <= 0 || hasScheduledRest}
                 onClick={() => handleScheduleRest(addDaysToDayKey(todayKey, 1))}
-                className="rounded-xl border border-white/12 bg-white/[0.03] px-3 py-2.5 text-xs font-medium text-parchment hover:border-amber-lantern disabled:opacity-40"
+                className="rounded-xl border border-tavern-border bg-tavern-bg px-3 py-2.5 text-xs font-medium text-parchment transition-colors hover:border-amber-lantern disabled:opacity-40"
               >
-                Pause Tomorrow
+                {dict.tavern.pauseTomorrow}
               </button>
             </div>
             <div className="mt-4 flex justify-end">
@@ -1460,7 +1530,7 @@ function TodayContent() {
                 onClick={() => setShowInnModal(false)}
                 className="rounded-xl px-4 py-1.5 text-xs text-ash hover:text-parchment"
               >
-                Close
+                {dict.common.close}
               </button>
             </div>
           </TavernCard>

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { getLocalDateKey, getSkillStatus, type JudgmentSummary } from "@/lib/engine";
 import { useGame } from "@/components/providers/GameProvider";
+import { useLanguage } from "@/components/providers/PreferencesProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { TavernCard } from "@/components/ui/TavernCard";
 
@@ -53,6 +54,7 @@ export default function CampfirePage() {
 
 function CampfireContent() {
   const { state, settleEveningCampfire } = useGame();
+  const { lang, dict, interpolate } = useLanguage();
 
   const [winNote, setWinNote] = useState("");
   const [obstacleNote, setObstacleNote] = useState("");
@@ -110,8 +112,11 @@ function CampfireContent() {
       body: JSON.stringify({
         archetypeClass: state.archetypeClass,
         dayStatus: projectedStatus,
-        winNote: winNote.trim() || "Logged evening reflection.",
-        obstacleNote: obstacleNote.trim() || "None noted.",
+        winNote:
+          winNote.trim() ||
+          (lang === "vi" ? "Đã ghi nhận nhìn lại cuối ngày." : "Logged evening reflection."),
+        obstacleNote:
+          obstacleNote.trim() || (lang === "vi" ? "Không ghi nhận." : "None noted."),
         disciplineRating,
         completedCount: completedMandatory.length,
         missedCount: isInnRestToday ? 0 : missedMandatory.length,
@@ -121,6 +126,7 @@ function CampfireContent() {
             : projectedStatus === "inn_rest"
             ? state.disciplinedStreak
             : 0,
+        language: lang,
       }),
     }).then(async (res) => {
       if (!res.ok) return undefined;
@@ -141,10 +147,12 @@ function CampfireContent() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             missedQuestTitles: missedMandatory.map((q) => q.title),
-            missedSkillName: missedSkill?.name ?? "Core Craft",
+            missedSkillName:
+              missedSkill?.name ?? (lang === "vi" ? "Kỹ năng cốt lõi" : "Core Craft"),
             missedSkillId: missedSkill?.id ?? primaryMissed.skillId,
             vision5Yr: state.vision5Yr,
             comfortBoundaries: state.comfortBoundaries,
+            language: lang,
           }),
         }).then(async (res) => {
           if (!res.ok) return undefined;
@@ -174,8 +182,17 @@ function CampfireContent() {
 
     const result = settleEveningCampfire(
       {
-        winNote: winNote.trim() || (isInnRestToday ? "Took a Planned Rest Day." : "Closed today's check-in."),
-        obstacleNote: obstacleNote.trim() || "None noted.",
+        winNote:
+          winNote.trim() ||
+          (isInnRestToday
+            ? lang === "vi"
+              ? "Đã nghỉ ngày phục hồi có kế hoạch."
+              : "Took a Planned Rest Day."
+            : lang === "vi"
+            ? "Đã chốt tổng kết hôm nay."
+            : "Closed today's check-in."),
+        obstacleNote:
+          obstacleNote.trim() || (lang === "vi" ? "Không ghi nhận." : "None noted."),
         disciplineRating,
         verdictNote: aiVerdict,
       },
@@ -213,18 +230,18 @@ function CampfireContent() {
     : "ember";
   const sealedHeading =
     summary?.innRestProtected || sealedStatus === "inn_rest"
-      ? "Planned Rest Day — Progress Protected"
+      ? dict.campfire.sealedRestHeading
       : sealedStatus === "disciplined"
-      ? "All Daily Quests Completed!"
+      ? dict.campfire.sealedDisciplinedHeading
       : sealedPunishmentTriggered
       ? sealedStatus === "partial"
-        ? "Partial Day — Recovery Step Assigned"
-        : "Missed Day — Recovery Step Assigned"
+        ? dict.campfire.sealedPartialRecoveryHeading
+        : dict.campfire.sealedMissedRecoveryHeading
       : sealedStatus === "partial"
-      ? "Partial Day — Check-In Saved"
+      ? dict.campfire.sealedPartialSavedHeading
       : sealedStatus === "missed"
-      ? "Missed Day — Check-In Saved"
-      : "Day Closed — Check-In Saved";
+      ? dict.campfire.sealedMissedSavedHeading
+      : dict.campfire.sealedDefaultHeading;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -232,16 +249,14 @@ function CampfireContent() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-mono-num text-[11px] uppercase tracking-[0.2em] text-amber-lantern">
-            5-Minute Evening Reflection • Day {todayKey}
+            {interpolate(dict.campfire.eyebrow, { dayKey: todayKey })}
           </p>
           <h1 className="font-display mt-1 text-2xl text-parchment sm:text-3xl">
-            The Evening Campfire
+            {dict.campfire.title}
           </h1>
-          <p className="mt-1 text-xs text-ash">
-            Reflect honestly on today, save your check-in to your Growth Log, and close out before midnight.
-          </p>
+          <p className="mt-1 text-xs text-ash">{dict.campfire.subtitle}</p>
         </div>
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-lantern/40 bg-amber-lantern/10 shadow-[0_0_25px_rgba(245,166,35,0.2)]">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-lantern/40 bg-amber-lantern/10 shadow-[0_0_25px_rgba(245,166,35,0.18)]">
           <Flame className="h-6 w-6 text-amber-lantern" />
         </span>
       </div>
@@ -258,20 +273,19 @@ function CampfireContent() {
             <div>
               <p className="font-mono-num inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-amber-lantern">
                 <Lock className="h-3.5 w-3.5" />
-                Day Closed • {summary?.judgedDayKey ?? todayKey}
+                {interpolate(dict.tavern.dayClosedTag, {
+                  dayKey: summary?.judgedDayKey ?? todayKey,
+                })}
               </p>
               <h2 className="font-display mt-1 text-2xl text-parchment">
                 {sealedHeading}
               </h2>
-              <p className="mt-1 text-xs text-ash">
-                Today&apos;s check-in is saved. Tomorrow&apos;s quests unlock automatically at
-                local midnight.
-              </p>
+              <p className="mt-1 text-xs text-ash">{dict.campfire.sealedSubtitle}</p>
             </div>
 
-            <div className="shrink-0 rounded-xl border border-white/10 bg-[#15110d] px-4 py-2.5 text-right">
+            <div className="shrink-0 rounded-xl border border-tavern-border bg-tavern-bg px-4 py-2.5 text-right">
               <div className="text-[10px] font-medium uppercase tracking-wider text-ash">
-                Next Day Unlocks In
+                {dict.tavern.nextDayUnlocksIn}
               </div>
               <div className="mt-0.5 flex items-center justify-end gap-1.5">
                 <Clock className="h-3.5 w-3.5 text-amber-lantern" />
@@ -281,57 +295,63 @@ function CampfireContent() {
           </div>
 
           {sealedVerdict && (
-            <blockquote className="mt-4 rounded-xl border border-gold/25 bg-[#15110d]/90 p-4 text-sm italic leading-relaxed text-parchment/95">
+            <blockquote className="mt-4 rounded-xl border border-gold/25 bg-tavern-bg/90 p-4 text-sm italic leading-relaxed text-parchment/95">
               &ldquo;{sealedVerdict}&rdquo;
             </blockquote>
           )}
 
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
-              <div className="text-[11px] text-ash">Quests Completed</div>
+            <div className="rounded-lg border border-gold/20 bg-tavern-bg p-3">
+              <div className="text-[11px] text-ash">
+                {dict.campfire.statQuestsCompleted}
+              </div>
               <div className="font-mono-num mt-1 text-lg font-semibold text-parchment">
                 {sealedCompleted}/{sealedCompleted + sealedMissed}
               </div>
             </div>
-            <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
-              <div className="text-[11px] text-ash">XP Earned</div>
+            <div className="rounded-lg border border-gold/20 bg-tavern-bg p-3">
+              <div className="text-[11px] text-ash">{dict.campfire.statXpEarned}</div>
               <div className="font-mono-num mt-1 text-lg font-semibold text-verdant">
                 +{sealedXp}
               </div>
             </div>
-            <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
-              <div className="text-[11px] text-ash">Consistency Drop</div>
-              <div className="font-mono-num mt-1 text-lg font-semibold text-[#ff937d]">
+            <div className="rounded-lg border border-gold/20 bg-tavern-bg p-3">
+              <div className="text-[11px] text-ash">
+                {dict.campfire.statConsistencyDrop}
+              </div>
+              <div className="font-mono-num mt-1 text-lg font-semibold text-crimson">
                 -{sealedDecayed}
               </div>
             </div>
-            <div className="rounded-lg border border-gold/20 bg-[#17120e] p-3">
-              <div className="text-[11px] text-ash">Streak</div>
+            <div className="rounded-lg border border-gold/20 bg-tavern-bg p-3">
+              <div className="text-[11px] text-ash">{dict.campfire.statStreak}</div>
               <div className="font-mono-num mt-1 text-lg font-semibold text-amber-lantern">
-                {sealedStreak}d
+                {interpolate(dict.common.daysShort, { count: sealedStreak })}
               </div>
             </div>
           </div>
 
           {summary && summary.deLeveledSkills.length > 0 && (
-            <div className="mt-4 flex items-center gap-2 rounded-lg border border-crimson/50 bg-crimson/15 p-3 text-xs text-[#ff9b87]">
+            <div className="mt-4 flex items-center gap-2 rounded-lg border border-crimson/45 bg-crimson/12 p-3 text-xs text-crimson">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span>
-                Level dropped from missed practice: <strong>{summary.deLeveledSkills.join(", ")}</strong>
+                {dict.campfire.deLeveledBanner}{" "}
+                <strong>{summary.deLeveledSkills.join(", ")}</strong>
               </span>
             </div>
           )}
 
           {summary?.punishmentTriggered && summary.punishmentQuestTitle && (
-            <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-crimson/55 bg-crimson/20 p-3.5 text-xs text-[#ffd0c4]">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#ff937d]" />
+            <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-crimson/45 bg-crimson/12 p-3.5 text-xs text-parchment">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-crimson" />
               <div>
-                <div className="font-semibold text-white">
-                  Recovery Step Assigned: {summary.punishmentQuestTitle}
+                <div className="font-semibold text-crimson">
+                  {interpolate(dict.campfire.recoveryAssignedTitle, {
+                    title: summary.punishmentQuestTitle,
+                  })}
                 </div>
-                <p className="mt-0.5 opacity-90">
-                  Chapter Milestone and Weekly Challenge XP is paused until you complete this
-                  recovery step with proof on the Today board.
+                <p className="mt-0.5 text-parchment/85">
+                  {dict.campfire.recoveryAssignedBody}
                 </p>
               </div>
             </div>
@@ -340,23 +360,23 @@ function CampfireContent() {
           {summary?.innRestEarned && (
             <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-lantern/45 bg-amber-lantern/15 p-3 text-xs text-amber-lantern">
               <Sparkles className="h-4 w-4 shrink-0" />
-              <span>10 consistent days achieved! You earned +1 Planned Rest Day.</span>
+              <span>{dict.campfire.restEarnedBanner}</span>
             </div>
           )}
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-between">
             <Link
               href="/log"
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-gold/35 bg-[#191410] px-4 py-2.5 text-xs font-semibold text-parchment hover:border-amber-lantern"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-gold/35 bg-tavern-surface px-4 py-2.5 text-xs font-semibold text-parchment hover:border-amber-lantern"
             >
               <TrendingUp className="h-4 w-4 text-gold" />
-              View Growth Log
+              {dict.campfire.viewGrowthLog}
             </Link>
             <Link
               href="/tavern"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-2.5 text-xs font-semibold text-[#17110b] shadow-md transition-[opacity,filter] hover:brightness-110"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-2.5 text-xs font-semibold text-tavern-surface shadow-md transition-[opacity,filter] hover:brightness-110"
             >
-              Return to Today
+              {dict.campfire.returnToToday}
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
@@ -367,25 +387,32 @@ function CampfireContent() {
           {/* Step 1: Today's Tally */}
           <TavernCard variant="wood" className="p-5">
             <p className="font-mono-num text-[11px] uppercase tracking-widest text-gold">
-              Step 1 • Today&apos;s Summary
+              {dict.campfire.step1Title}
             </p>
             <div className="mt-3 grid grid-cols-3 gap-3">
-              <div className="rounded-lg border border-gold/20 bg-[#15110e] p-3">
-                <div className="text-[11px] text-ash">Daily Quests Done</div>
+              <div className="rounded-lg border border-gold/20 bg-tavern-bg p-3">
+                <div className="text-[11px] text-ash">
+                  {dict.campfire.dailyQuestsDone}
+                </div>
                 <div className="font-mono-num mt-1 text-lg font-semibold text-verdant">
                   {completedMandatory.length}/{todaysDailies.length}
                 </div>
               </div>
-              <div className="rounded-lg border border-gold/20 bg-[#15110e] p-3">
-                <div className="text-[11px] text-ash">XP Earned</div>
+              <div className="rounded-lg border border-gold/20 bg-tavern-bg p-3">
+                <div className="text-[11px] text-ash">{dict.campfire.statXpEarned}</div>
                 <div className="font-mono-num mt-1 text-lg font-semibold text-amber-lantern">
                   +{xpEarnedToday}
                 </div>
               </div>
-              <div className="rounded-lg border border-gold/20 bg-[#15110e] p-3">
-                <div className="text-[11px] text-ash">Needs Practice</div>
-                <div className="font-mono-num mt-1 text-lg font-semibold text-[#ff937d]">
-                  {atRiskSkills.length} {atRiskSkills.length === 1 ? "skill" : "skills"}
+              <div className="rounded-lg border border-gold/20 bg-tavern-bg p-3">
+                <div className="text-[11px] text-ash">
+                  {dict.campfire.needsPractice}
+                </div>
+                <div className="font-mono-num mt-1 text-lg font-semibold text-crimson">
+                  {atRiskSkills.length}{" "}
+                  {atRiskSkills.length === 1
+                    ? dict.campfire.skillSingular
+                    : dict.campfire.skillPlural}
                 </div>
               </div>
             </div>
@@ -393,30 +420,33 @@ function CampfireContent() {
             {isInnRestToday ? (
               <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-lantern/35 bg-amber-lantern/10 p-3 text-xs text-amber-lantern">
                 <Moon className="h-4 w-4 shrink-0" />
-                <span>Planned Rest Day protects tonight — zero skill decay and no recovery step.</span>
+                <span>{dict.campfire.restProtectsTonight}</span>
               </div>
             ) : missedMandatory.length > 0 ? (
-              <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-crimson/45 bg-crimson/15 p-3 text-xs text-[#ffb09e]">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#ff937d]" />
+              <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-crimson/45 bg-crimson/12 p-3 text-xs text-crimson">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-crimson" />
                 <div>
-                  <strong>Heads up:</strong> {missedMandatory.length} daily quest
-                  {missedMandatory.length === 1 ? " is" : "s are"} still unfinished (
-                  {missedMandatory.map((q) => q.title).join(", ")}). Closing today now will reset
-                  your streak and assign a <strong>Missed-Day Recovery Step</strong> for tomorrow.
+                  <strong>{dict.campfire.headsUpPrefix}</strong>{" "}
+                  {interpolate(
+                    missedMandatory.length === 1
+                      ? dict.campfire.unfinishedWarningSingular
+                      : dict.campfire.unfinishedWarning,
+                    {
+                      count: missedMandatory.length,
+                      titles: missedMandatory.map((q) => q.title).join(", "),
+                    }
+                  )}
                 </div>
               </div>
             ) : todaysDailies.length === 0 ? (
               <div className="mt-4 flex items-center gap-2 rounded-lg border border-gold/30 bg-gold/10 p-3 text-xs text-parchment/85">
                 <Clock className="h-4 w-4 shrink-0 text-gold" />
-                <span>
-                  No daily quests are scheduled for today. Closing tonight saves your reflection
-                  without changing your streak.
-                </span>
+                <span>{dict.campfire.noDailiesScheduled}</span>
               </div>
             ) : (
-              <div className="mt-4 flex items-center gap-2 rounded-lg border border-verdant/40 bg-verdant/10 p-3 text-xs text-[#9ddba7]">
+              <div className="mt-4 flex items-center gap-2 rounded-lg border border-verdant/40 bg-verdant/10 p-3 text-xs text-verdant">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span>All daily quests completed! Closing tonight extends your streak.</span>
+                <span>{dict.campfire.allCompletedBanner}</span>
               </div>
             )}
           </TavernCard>
@@ -424,7 +454,7 @@ function CampfireContent() {
           {/* Step 2: Fireside Reflection Prompts */}
           <TavernCard variant="scroll" rivets scrollTrim className="p-6">
             <p className="font-mono-num text-[11px] uppercase tracking-widest text-amber-lantern">
-              Step 2 • Daily Reflection (Saved to Growth Log)
+              {dict.campfire.step2Title}
             </p>
             <div className="mt-4 space-y-4">
               <div>
@@ -433,7 +463,7 @@ function CampfireContent() {
                     htmlFor="campfire-win-note"
                     className="block text-xs font-semibold uppercase tracking-wider text-gold/90"
                   >
-                    1. Win of the Day — What are you genuinely proud of?
+                    {dict.campfire.winPrompt}
                   </label>
                   <span className="font-mono-num shrink-0 text-[11px] text-ash/70">
                     {winNote.length}/600
@@ -449,8 +479,8 @@ function CampfireContent() {
                     setWinNote(e.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder="e.g., Kept my phone in another room for a full 60m coding block even though I felt tired."
-                  className="w-full rounded-lg border border-gold/25 bg-[#14100d] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern focus:outline-none"
+                  placeholder={dict.campfire.winPlaceholder}
+                  className="w-full rounded-lg border border-gold/25 bg-tavern-bg px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/60 focus:border-amber-lantern focus:outline-none"
                 />
               </div>
 
@@ -460,7 +490,7 @@ function CampfireContent() {
                     htmlFor="campfire-obstacle-note"
                     className="block text-xs font-semibold uppercase tracking-wider text-gold/90"
                   >
-                    2. Biggest Obstacle or Excuse — Where did friction hit?
+                    {dict.campfire.obstaclePrompt}
                   </label>
                   <span className="font-mono-num shrink-0 text-[11px] text-ash/70">
                     {obstacleNote.length}/600
@@ -476,14 +506,14 @@ function CampfireContent() {
                     setObstacleNote(e.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder="e.g., Wasted 40 minutes scrolling after lunch; need a stricter afternoon trigger."
-                  className="w-full rounded-lg border border-gold/25 bg-[#14100d] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern focus:outline-none"
+                  placeholder={dict.campfire.obstaclePlaceholder}
+                  className="w-full rounded-lg border border-gold/25 bg-tavern-bg px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/60 focus:border-amber-lantern focus:outline-none"
                 />
               </div>
 
               <div>
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-gold/90">
-                  3. Honest Focus &amp; Follow-Through ({disciplineRating}/5)
+                  {dict.campfire.disciplinePrompt} ({disciplineRating}/5)
                 </label>
                 <div className="flex items-center gap-2">
                   {[1, 2, 3, 4, 5].map((rating) => (
@@ -494,9 +524,13 @@ function CampfireContent() {
                       className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors ${
                         rating <= disciplineRating
                           ? "border-amber-lantern/60 bg-amber-lantern/18 text-amber-lantern shadow-[0_0_12px_rgba(245,166,35,0.2)]"
-                          : "border-gold/20 bg-[#15110e] text-ash/50 hover:border-gold/40"
+                          : "border-gold/20 bg-tavern-bg text-ash/60 hover:border-gold/40"
                       }`}
-                      aria-label={`Rate discipline ${rating} out of 5`}
+                      aria-label={
+                        lang === "vi"
+                          ? `Đánh giá kỷ luật ${rating} trên 5`
+                          : `Rate discipline ${rating} out of 5`
+                      }
                     >
                       <Flame className="h-5 w-5" />
                     </button>
@@ -506,7 +540,7 @@ function CampfireContent() {
             </div>
 
             {error && (
-              <div className="mt-4 flex items-start gap-2 rounded-xl border border-crimson/40 bg-crimson/12 p-3 text-xs text-[#ff9b87]">
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-crimson/40 bg-crimson/12 p-3 text-xs text-crimson">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -516,16 +550,17 @@ function CampfireContent() {
 
             <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
               <p className="text-[11px] text-ash">
-                Closing saves {todayKey} until local midnight, when tomorrow&apos;s quests unlock
-                automatically.
+                {lang === "vi"
+                  ? `Chốt ngày sẽ lưu ${todayKey} đến nửa đêm giờ địa phương, khi nhiệm vụ ngày mai tự động mở khóa.`
+                  : `Closing saves ${todayKey} until local midnight, when tomorrow's quests unlock automatically.`}
               </p>
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-3 text-xs font-semibold text-[#17110b] shadow-md transition-[opacity,filter] hover:brightness-110 disabled:opacity-60 sm:w-auto"
+                className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-lantern to-ember px-5 py-3 text-xs font-semibold text-tavern-surface shadow-md transition-[opacity,filter] hover:brightness-110 disabled:opacity-60 sm:w-auto"
               >
                 <Flame className="h-4 w-4" />
-                {submitting ? "Closing Day..." : `Close ${todayKey}`}
+                {submitting ? dict.campfire.sealingDay : dict.campfire.closeDaySubmit}
               </button>
             </div>
           </TavernCard>

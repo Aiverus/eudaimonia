@@ -1,4 +1,5 @@
 import { parseDurationMinutesFromTitle } from "@/lib/engine";
+import { getDictionary, interpolate, type Language } from "@/lib/i18n";
 
 export { parseDurationMinutesFromTitle };
 
@@ -76,7 +77,10 @@ export function playCompletionChime(): void {
   }
 }
 
-export function notifyTimerFinished(questTitle: string): void {
+export function notifyTimerFinished(
+  questTitle: string,
+  lang: Language = "en"
+): void {
   playCompletionChime();
   if (
     typeof window !== "undefined" &&
@@ -84,8 +88,9 @@ export function notifyTimerFinished(questTitle: string): void {
     Notification.permission === "granted"
   ) {
     try {
-      new Notification("Focus session complete", {
-        body: `Log your proof for: ${questTitle}`,
+      const timerDict = getDictionary(lang).tavern.timer;
+      new Notification(timerDict.notifyTitle, {
+        body: interpolate(timerDict.notifyBody, { title: questTitle }),
         icon: "/icons/icon-192.png",
       });
     } catch {

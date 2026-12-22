@@ -28,149 +28,78 @@ import type {
   RealityCalibration,
 } from "@/lib/engine";
 import type { ForgedBuild } from "@/lib/ai/schemas";
+import type { Dictionary, Language } from "@/lib/i18n";
 import { buildCharacterFromForge } from "@/lib/storage/bootstrap";
 import { useGame } from "@/components/providers/GameProvider";
+import { useLanguage, useTheme } from "@/components/providers/PreferencesProvider";
 import { TavernCard } from "@/components/ui/TavernCard";
+import { PreferenceControls } from "@/components/ui/PreferenceControls";
+
+type LifePathId = keyof Dictionary["onboarding"]["lifePaths"];
+
+interface LifePathMeta {
+  id: LifePathId;
+  defaultFrictionIndex: number;
+  icon: LucideIcon;
+}
 
 interface LifePathOption {
-  id: string;
+  id: LifePathId;
   label: string;
   tagline: string;
   identityPhrase: string;
-  defaultFriction: string;
+  defaultFrictionIndex: number;
   icon: LucideIcon;
-  goals: string[];
+  goals: readonly string[];
 }
 
-const LIFE_PATHS: LifePathOption[] = [
-  {
-    id: "software-builder",
-    label: "Software Builder",
-    tagline: "Sharp engineer shipping real products & resilient systems",
-    identityPhrase: "a sharp software builder shipping tools people rely on",
-    defaultFriction: "Late-night scrolling",
-    icon: Code2,
-    goals: [
-      "Ship my own profitable product",
-      "Build a 6-figure skill set",
-      "Master systems & AI engineering",
-      "Run a half-marathon",
-      "Publish weekly technical writing",
-      "Speak fearlessly in public",
-    ],
-  },
-  {
-    id: "med-grad-scholar",
-    label: "Med / Grad Scholar",
-    tagline: "Calm deep mastery, zero cramming, enduring energy",
-    identityPhrase: "a calm, high-performing scholar with deep mastery and lasting energy",
-    defaultFriction: "Exam crunch & cramming",
-    icon: GraduationCap,
-    goals: [
-      "Zero-cramming 3.9 GPA",
-      "Publish original research",
-      "Build deep mentor relationships",
-      "Run a half-marathon",
-      "Own calm, consistent 6 AM mornings",
-      "Speak fearlessly in public",
-    ],
-  },
-  {
-    id: "indie-founder",
-    label: "Indie Founder",
-    tagline: "Profitable independent business & full ownership of time",
-    identityPhrase: "an independent founder who owns my craft, income, and calendar",
-    defaultFriction: "Overthinking instead of shipping",
-    icon: Rocket,
-    goals: [
-      "Ship my own profitable product",
-      "Own my calendar & income",
-      "Build an authentic audience",
-      "Speak fearlessly in public",
-      "Stay lean, strong & energized",
-      "Read 24 books a year",
-    ],
-  },
-  {
-    id: "creative-artisan",
-    label: "Creative Maker",
-    tagline: "Original creative work & a steady daily routine",
-    identityPhrase: "a consistent creative maker known for original, finished work",
-    defaultFriction: "Overthinking instead of shipping",
-    icon: Palette,
-    goals: [
-      "Publish a signature body of work",
-      "Earn a living from my craft",
-      "Ship creative work every week",
-      "Build a calm daily studio ritual",
-      "Speak fearlessly in public",
-      "Stay physically strong & mobile",
-    ],
-  },
-  {
-    id: "iron-athlete",
-    label: "Dedicated Athlete",
-    tagline: "Strong physical conditioning & steady daily habits",
-    identityPhrase: "a resilient athlete with strong conditioning and consistent daily habits",
-    defaultFriction: "Inconsistent routine",
-    icon: Dumbbell,
-    goals: [
-      "Run a half-marathon",
-      "Hit peak strength & conditioning",
-      "Master sleep & nutrition habits",
-      "Compete in a landmark endurance event",
-      "Build a 6-figure skill set",
-      "Lead others through discipline",
-    ],
-  },
-  {
-    id: "balanced-polymath",
-    label: "Balanced Builder",
-    tagline: "Sharp mind, healthy body, meaningful work & calm evenings",
-    identityPhrase: "a well-rounded builder growing my career, health, and relationships",
-    defaultFriction: "Inconsistent routine",
-    icon: Compass,
-    goals: [
-      "Build a 6-figure skill set",
-      "Run a half-marathon",
-      "Ship my own profitable product",
-      "Zero-cramming deep learning habit",
-      "Speak fearlessly in public",
-      "Protect calm evenings & relationships",
-    ],
-  },
-];
-
-const FRICTION_OPTIONS = [
-  "Late-night scrolling",
-  "Inconsistent routine",
-  "Overthinking instead of shipping",
-  "Exam crunch & cramming",
+const LIFE_PATH_META: readonly LifePathMeta[] = [
+  { id: "software-builder", defaultFrictionIndex: 0, icon: Code2 },
+  { id: "med-grad-scholar", defaultFrictionIndex: 3, icon: GraduationCap },
+  { id: "indie-founder", defaultFrictionIndex: 2, icon: Rocket },
+  { id: "creative-artisan", defaultFrictionIndex: 2, icon: Palette },
+  { id: "iron-athlete", defaultFrictionIndex: 1, icon: Dumbbell },
+  { id: "balanced-polymath", defaultFrictionIndex: 1, icon: Compass },
 ];
 
 const DAILY_BUDGET_OPTIONS = [30, 60, 90, 120] as const;
-const STARTING_LEVEL_OPTIONS: Array<{ value: BaselineLevel; label: string }> = [
-  { value: "beginner", label: "Beginner" },
-  { value: "intermediate", label: "Intermediate" },
-  { value: "advanced", label: "Advanced" },
+const STARTING_LEVEL_VALUES: readonly BaselineLevel[] = [
+  "beginner",
+  "intermediate",
+  "advanced",
 ];
 
 type FlowStep = 1 | 2 | 3 | "generating" | 4;
 
-function formatGoalList(goals: string[]): string {
+function formatGoalList(goals: string[], lang: Language): string {
   const cleaned = goals.map((g) => g.charAt(0).toLowerCase() + g.slice(1));
   if (cleaned.length === 0) return "";
   if (cleaned.length === 1) return cleaned[0];
+  if (lang === "vi") {
+    if (cleaned.length === 2) return `${cleaned[0]} và ${cleaned[1]}`;
+    return `${cleaned.slice(0, -1).join(", ")} và ${cleaned[cleaned.length - 1]}`;
+  }
   if (cleaned.length === 2) return `${cleaned[0]} and ${cleaned[1]}`;
   return `${cleaned.slice(0, -1).join(", ")}, and ${cleaned[cleaned.length - 1]}`;
 }
 
-function composeVisionFromSelection(path: LifePathOption | null, goals: string[]): string {
+function composeVisionFromSelection(
+  path: LifePathOption | null,
+  goals: string[],
+  dict: Dictionary,
+  lang: Language,
+  interpolateFn: (template: string, params?: Record<string, string | number>) => string
+): string {
   if (!path) return "";
   if (goals.length === 0) {
-    return `In 5 years, I want to become ${path.identityPhrase}.`;
+    return interpolateFn(dict.onboarding.visionComposePrefix, {
+      identity: path.identityPhrase,
+    });
   }
-  return `In 5 years, I want to become ${path.identityPhrase}, where I ${formatGoalList(goals)}.`;
+  return interpolateFn(dict.onboarding.visionComposeWithGoals, {
+    identity: path.identityPhrase,
+    goals: formatGoalList(goals, lang),
+  });
 }
 
 export function FutureProjectionFlow({
@@ -181,18 +110,42 @@ export function FutureProjectionFlow({
   embedded?: boolean;
 }) {
   const router = useRouter();
+  const { resolvedTheme } = useTheme();
+  const { lang, dict, interpolate } = useLanguage();
   const { state, hydrated, saveCharacter, loadSampleVeteran } = useGame();
+
+  const isLight = resolvedTheme === "light";
+  const amberCtaText = isLight ? "text-[#FFFDF9]" : "text-[#14100b]";
+
+  const lifePaths = useMemo<LifePathOption[]>(
+    () =>
+      LIFE_PATH_META.map((meta) => {
+        const localized = dict.onboarding.lifePaths[meta.id];
+        return {
+          id: meta.id,
+          label: localized.label,
+          tagline: localized.tagline,
+          identityPhrase: localized.identityPhrase,
+          defaultFrictionIndex: meta.defaultFrictionIndex,
+          icon: meta.icon,
+          goals: localized.goals,
+        };
+      }),
+    [dict]
+  );
+
+  const frictionOptions = dict.onboarding.frictionOptions;
 
   const [step, setStep] = useState<FlowStep>(1);
   const [displayName, setDisplayName] = useState("");
-  const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
-  const [selectedGoals, setSelectedGoals] = useState<string[]>([]);
+  const [selectedPathId, setSelectedPathId] = useState<LifePathId | null>(null);
+  const [selectedGoalIndices, setSelectedGoalIndices] = useState<number[]>([]);
   const [customVision, setCustomVision] = useState("");
   const [isCustomVision, setIsCustomVision] = useState(false);
   const [showCustomEditor, setShowCustomEditor] = useState(false);
 
   const [driftHoursPerDay, setDriftHoursPerDay] = useState(2.5);
-  const [mainFriction, setMainFriction] = useState(FRICTION_OPTIONS[0]);
+  const [mainFrictionIndex, setMainFrictionIndex] = useState(0);
   const [dailyFocusBudget, setDailyFocusBudget] = useState<number>(90);
   const [startingLevel, setStartingLevel] = useState<BaselineLevel>("intermediate");
   const [calibrationConstraint, setCalibrationConstraint] = useState("");
@@ -211,13 +164,22 @@ export function FutureProjectionFlow({
   const [error, setError] = useState<string | null>(null);
 
   const selectedPath = useMemo(
-    () => LIFE_PATHS.find((p) => p.id === selectedPathId) ?? null,
-    [selectedPathId]
+    () => lifePaths.find((p) => p.id === selectedPathId) ?? null,
+    [lifePaths, selectedPathId]
   );
 
+  const selectedGoals = useMemo(() => {
+    if (!selectedPath) return [];
+    return selectedGoalIndices
+      .map((idx) => selectedPath.goals[idx])
+      .filter((g): g is string => typeof g === "string");
+  }, [selectedPath, selectedGoalIndices]);
+
+  const mainFriction = frictionOptions[mainFrictionIndex] ?? frictionOptions[0];
+
   const composedVision = useMemo(
-    () => composeVisionFromSelection(selectedPath, selectedGoals),
-    [selectedPath, selectedGoals]
+    () => composeVisionFromSelection(selectedPath, selectedGoals, dict, lang, interpolate),
+    [selectedPath, selectedGoals, dict, lang, interpolate]
   );
 
   const effectiveVision = isCustomVision ? customVision : composedVision;
@@ -226,6 +188,12 @@ export function FutureProjectionFlow({
   const fiveYearDriftDays = Math.round(fiveYearDriftHours / 24);
   const reclaimedDailyHours = Math.max(1, Number((driftHoursPerDay * 0.6).toFixed(1)));
   const fiveYearCompoundedHours = Math.round(reclaimedDailyHours * 365 * 5);
+
+  const boundaryLabels: Record<"focus" | "physical" | "social", string> = {
+    focus: dict.onboarding.boundaryFocus,
+    physical: dict.onboarding.boundaryPhysical,
+    social: dict.onboarding.boundarySocial,
+  };
 
   function handleDemo() {
     loadSampleVeteran();
@@ -237,20 +205,35 @@ export function FutureProjectionFlow({
     const switchingPath = selectedPathId !== path.id;
     setSelectedPathId(path.id);
     if (switchingPath) {
-      setSelectedGoals(path.goals.slice(0, 2));
-      setMainFriction(path.defaultFriction);
+      setSelectedGoalIndices([0, 1]);
+      setMainFrictionIndex(path.defaultFrictionIndex);
       if (!isCustomVision) {
-        setCustomVision(composeVisionFromSelection(path, path.goals.slice(0, 2)));
+        setCustomVision(
+          composeVisionFromSelection(
+            path,
+            [...path.goals.slice(0, 2)],
+            dict,
+            lang,
+            interpolate
+          )
+        );
       }
     }
   }
 
-  function handleToggleGoal(goal: string) {
+  function handleToggleGoal(goalIndex: number) {
     setError(null);
-    setSelectedGoals((prev) => {
-      const next = prev.includes(goal) ? prev.filter((g) => g !== goal) : [...prev, goal];
-      if (!isCustomVision) {
-        setCustomVision(composeVisionFromSelection(selectedPath, next));
+    setSelectedGoalIndices((prev) => {
+      const next = prev.includes(goalIndex)
+        ? prev.filter((i) => i !== goalIndex)
+        : [...prev, goalIndex];
+      if (!isCustomVision && selectedPath) {
+        const nextGoals = next
+          .map((idx) => selectedPath.goals[idx])
+          .filter((g): g is string => typeof g === "string");
+        setCustomVision(
+          composeVisionFromSelection(selectedPath, nextGoals, dict, lang, interpolate)
+        );
       }
       return next;
     });
@@ -259,11 +242,11 @@ export function FutureProjectionFlow({
   function handleStep1Next() {
     setError(null);
     if (!displayName.trim()) {
-      setError("Enter your name.");
+      setError(dict.onboarding.errEnterName);
       return;
     }
     if (!selectedPath) {
-      setError("Choose a 5-year path to get started.");
+      setError(dict.onboarding.errChoosePath);
       return;
     }
     setStep(2);
@@ -271,12 +254,12 @@ export function FutureProjectionFlow({
 
   function handleStep2Next() {
     setError(null);
-    if (selectedGoals.length === 0 && !isCustomVision) {
-      setError("Pick at least 1 goal chip or write your own vision below.");
+    if (selectedGoalIndices.length === 0 && !isCustomVision) {
+      setError(dict.onboarding.errPickGoal);
       return;
     }
     if (effectiveVision.trim().length < 15) {
-      setError("Your 5-year vision needs at least a short sentence (15+ characters).");
+      setError(dict.onboarding.errVisionShort);
       return;
     }
     setStep(3);
@@ -285,8 +268,13 @@ export function FutureProjectionFlow({
   async function handleGenerateProjection() {
     setError(null);
     setStep("generating");
-    const baseline = `Losing ~${driftHoursPerDay} hrs/day to ${mainFriction.toLowerCase()}.`;
-    const oath = `Reclaim ${reclaimedDailyHours} focused hours a day toward my 5-year vision.`;
+    const baseline = interpolate(dict.onboarding.baselineTemplate, {
+      hours: driftHoursPerDay,
+      friction: mainFriction.toLowerCase(),
+    });
+    const oath = interpolate(dict.onboarding.oathTemplate, {
+      hours: reclaimedDailyHours,
+    });
 
     try {
       const res = await fetch("/api/ai/forge-build", {
@@ -298,10 +286,11 @@ export function FutureProjectionFlow({
           currentBaseline: baseline,
           day1Oath: oath,
           comfortBoundaries: boundaries,
+          language: lang,
         }),
       });
       if (!res.ok) {
-        let message = `Could not build your 5-year path (HTTP ${res.status}).`;
+        let message = interpolate(dict.errors.forgeBuildFailed, { status: res.status });
         try {
           const errData = await res.json();
           if (errData && typeof errData.error === "string" && errData.error.trim()) {
@@ -314,21 +303,26 @@ export function FutureProjectionFlow({
       }
       const data = await res.json();
       if (!data?.build) {
-        throw new Error(data?.error || "Could not build your 5-year path.");
+        throw new Error(data?.error || dict.errors.forgeBuildGeneric);
       }
       setForged(data.build);
       setProviderUsed(data.provider || "fallback");
       setStep(4);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not generate your plan.");
+      setError(err instanceof Error ? err.message : dict.errors.generatePlanGeneric);
       setStep(3);
     }
   }
 
   function handleStartDay1() {
     if (!forged) return;
-    const baseline = `Losing ~${driftHoursPerDay} hrs/day to ${mainFriction.toLowerCase()}.`;
-    const oath = `Reclaim ${reclaimedDailyHours} focused hours a day toward my 5-year vision.`;
+    const baseline = interpolate(dict.onboarding.baselineTemplate, {
+      hours: driftHoursPerDay,
+      friction: mainFriction.toLowerCase(),
+    });
+    const oath = interpolate(dict.onboarding.oathTemplate, {
+      hours: reclaimedDailyHours,
+    });
     const calibration: Partial<RealityCalibration> = {
       dailyBudgetMinutes: dailyFocusBudget,
       weekdayCapacityMinutes: dailyFocusBudget,
@@ -379,8 +373,8 @@ export function FutureProjectionFlow({
                 active
                   ? "w-8 bg-amber-lantern"
                   : passed
-                  ? "w-4 bg-amber-lantern/45"
-                  : "w-4 bg-white/12"
+                    ? "w-4 bg-amber-lantern/45"
+                    : "w-4 bg-parchment/15"
               }`}
             />
           );
@@ -392,14 +386,13 @@ export function FutureProjectionFlow({
         <div className="space-y-6">
           <div className="text-center">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-amber-lantern/90">
-              Step 1 of 4 • Choose Your Path
+              {dict.onboarding.step1Eyebrow}
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold leading-tight text-parchment sm:text-4xl">
-              Who are you building toward?
+              {dict.onboarding.step1Title}
             </h2>
             <p className="mx-auto mt-2.5 max-w-md text-sm text-ash">
-              No blank pages. Pick the 5-year direction that feels closest — you can tailor every
-              goal next.
+              {dict.onboarding.step1Subtitle}
             </p>
           </div>
 
@@ -410,7 +403,7 @@ export function FutureProjectionFlow({
                   htmlFor="eudaimonia-first-name"
                   className="mb-1.5 block text-xs font-medium text-ash"
                 >
-                  Your name
+                  {dict.onboarding.nameLabel}
                 </label>
                 <input
                   id="eudaimonia-first-name"
@@ -421,19 +414,21 @@ export function FutureProjectionFlow({
                     setDisplayName(e.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder="e.g., Duy"
-                  className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-4 py-3 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                  placeholder={dict.onboarding.namePlaceholder}
+                  className="w-full rounded-xl border border-tavern-border bg-tavern-bg px-4 py-3 text-sm text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
                 />
               </div>
 
               <div>
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs font-medium text-ash">Select your 5-year life path</span>
-                  <span className="text-[11px] text-ash/70">Tap one card</span>
+                  <span className="text-xs font-medium text-ash">
+                    {dict.onboarding.selectPathLabel}
+                  </span>
+                  <span className="text-[11px] text-ash/75">{dict.onboarding.tapOneCard}</span>
                 </div>
 
                 <div className="grid gap-2.5 sm:grid-cols-2">
-                  {LIFE_PATHS.map((path) => {
+                  {lifePaths.map((path) => {
                     const Icon = path.icon;
                     const active = selectedPathId === path.id;
                     return (
@@ -444,14 +439,14 @@ export function FutureProjectionFlow({
                         className={`group flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors ${
                           active
                             ? "border-amber-lantern/70 bg-amber-lantern/12 text-parchment"
-                            : "border-white/8 bg-[#120f0d] text-ash hover:border-white/20 hover:text-parchment"
+                            : "border-tavern-border bg-tavern-bg text-ash hover:border-amber-lantern/35 hover:text-parchment"
                         }`}
                       >
                         <div
                           className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
                             active
                               ? "border-amber-lantern/40 bg-amber-lantern/20 text-amber-lantern"
-                              : "border-white/8 bg-white/[0.03] text-ash group-hover:text-parchment"
+                              : "border-tavern-border bg-tavern-surface text-ash group-hover:text-parchment"
                           }`}
                         >
                           <Icon className="h-4 w-4" />
@@ -466,7 +461,9 @@ export function FutureProjectionFlow({
                               {path.label}
                             </span>
                             {active && (
-                              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-lantern text-[#14100b]">
+                              <span
+                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-lantern ${amberCtaText}`}
+                              >
                                 <Check className="h-2.5 w-2.5 stroke-[3]" />
                               </span>
                             )}
@@ -480,7 +477,7 @@ export function FutureProjectionFlow({
               </div>
 
               {error && (
-                <p className="rounded-xl border border-crimson/40 bg-crimson/10 px-3.5 py-2.5 text-xs text-[#ff9b87]">
+                <p className="rounded-xl border border-crimson/40 bg-crimson/10 px-3.5 py-2.5 text-xs text-crimson">
                   {error}
                 </p>
               )}
@@ -488,9 +485,9 @@ export function FutureProjectionFlow({
               <button
                 type="button"
                 onClick={handleStep1Next}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-lantern px-5 py-3.5 text-sm font-semibold text-[#14100b] transition-opacity hover:opacity-90"
+                className={`flex w-full items-center justify-center gap-2 rounded-xl bg-amber-lantern px-5 py-3.5 text-sm font-semibold ${amberCtaText} transition-opacity hover:opacity-90`}
               >
-                Pick Your 5-Year Goals
+                {dict.onboarding.step1Cta}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
@@ -503,14 +500,13 @@ export function FutureProjectionFlow({
         <div className="space-y-6">
           <div className="text-center">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-amber-lantern/90">
-              Step 2 of 4 • {selectedPath.label}
+              {interpolate(dict.onboarding.step2Eyebrow, { pathLabel: selectedPath.label })}
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold leading-tight text-parchment sm:text-4xl">
-              Pick your 5-year milestones.
+              {dict.onboarding.step2Title}
             </h2>
             <p className="mx-auto mt-2.5 max-w-md text-sm text-ash">
-              Tap 2–3 goals that matter most. We compose your vision automatically — zero typing
-              required.
+              {dict.onboarding.step2Subtitle}
             </p>
           </div>
 
@@ -519,32 +515,36 @@ export function FutureProjectionFlow({
               <div>
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-ash">
-                    Curated goals for {selectedPath.label}
+                    {interpolate(dict.onboarding.curatedGoalsLabel, {
+                      pathLabel: selectedPath.label,
+                    })}
                   </span>
-                  <span className="font-mono-num rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 text-[11px] text-amber-lantern">
-                    {selectedGoals.length} selected · aim for 2–3
+                  <span className="font-mono-num rounded-full border border-tavern-border bg-tavern-walnut/40 px-2.5 py-0.5 text-[11px] text-amber-lantern">
+                    {interpolate(dict.onboarding.selectedCount, {
+                      count: selectedGoalIndices.length,
+                    })}
                   </span>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {selectedPath.goals.map((goal) => {
-                    const active = selectedGoals.includes(goal);
+                  {selectedPath.goals.map((goal, idx) => {
+                    const active = selectedGoalIndices.includes(idx);
                     return (
                       <button
-                        key={goal}
+                        key={idx}
                         type="button"
-                        onClick={() => handleToggleGoal(goal)}
+                        onClick={() => handleToggleGoal(idx)}
                         className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors ${
                           active
                             ? "border-amber-lantern/70 bg-amber-lantern/15 text-parchment"
-                            : "border-white/10 bg-[#120f0d] text-ash hover:border-white/25 hover:text-parchment"
+                            : "border-tavern-border bg-tavern-bg text-ash hover:border-amber-lantern/40 hover:text-parchment"
                         }`}
                       >
                         <span
                           className={`flex h-3.5 w-3.5 items-center justify-center rounded-full border ${
                             active
-                              ? "border-amber-lantern bg-amber-lantern text-[#14100b]"
-                              : "border-white/20"
+                              ? `border-amber-lantern bg-amber-lantern ${amberCtaText}`
+                              : "border-tavern-border"
                           }`}
                         >
                           {active && <Check className="h-2.5 w-2.5 stroke-[3]" />}
@@ -557,10 +557,13 @@ export function FutureProjectionFlow({
               </div>
 
               {/* Live Auto-Composed Vision Preview */}
-              <div className="rounded-xl border border-white/8 bg-[#110e0c] px-4 py-3.5">
+              <div className="rounded-xl border border-tavern-border bg-tavern-bg px-4 py-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium uppercase tracking-wider text-amber-lantern/90">
-                    Your 5-Year Vision {isCustomVision ? "(Customized)" : "(Auto-composed)"}
+                    {dict.onboarding.visionPreviewLabel}{" "}
+                    {isCustomVision
+                      ? dict.onboarding.visionCustomizedTag
+                      : dict.onboarding.visionAutoTag}
                   </span>
                   {isCustomVision && (
                     <button
@@ -572,17 +575,17 @@ export function FutureProjectionFlow({
                       className="inline-flex items-center gap-1 text-[11px] text-ash hover:text-parchment"
                     >
                       <RotateCcw className="h-3 w-3" />
-                      Reset to chips
+                      {dict.onboarding.resetToChips}
                     </button>
                   )}
                 </div>
                 <p className="mt-1.5 text-sm leading-relaxed text-parchment/90">
-                  {effectiveVision || "Select at least one goal chip above to compose your vision."}
+                  {effectiveVision || dict.onboarding.visionEmptyHint}
                 </p>
               </div>
 
               {/* Collapsible Optional Custom Vision Editor */}
-              <div className="rounded-xl border border-white/8 bg-[#120f0d]">
+              <div className="rounded-xl border border-tavern-border bg-tavern-bg">
                 <button
                   type="button"
                   aria-expanded={showCustomEditor}
@@ -596,7 +599,7 @@ export function FutureProjectionFlow({
                 >
                   <span className="inline-flex items-center gap-2">
                     <PenLine className="h-3.5 w-3.5 text-amber-lantern/80" />
-                    Customize or write your own vision (optional)
+                    {dict.onboarding.customizeVisionToggle}
                   </span>
                   {showCustomEditor ? (
                     <ChevronUp className="h-4 w-4" />
@@ -605,9 +608,9 @@ export function FutureProjectionFlow({
                   )}
                 </button>
                 {showCustomEditor && (
-                  <div className="border-t border-white/8 px-4 py-3.5">
+                  <div className="border-t border-tavern-border px-4 py-3.5">
                     <label htmlFor="eudaimonia-custom-vision" className="sr-only">
-                      Custom 5-year vision
+                      {dict.onboarding.visionPreviewLabel}
                     </label>
                     <textarea
                       id="eudaimonia-custom-vision"
@@ -619,15 +622,15 @@ export function FutureProjectionFlow({
                         setCustomVision(e.target.value);
                         if (error) setError(null);
                       }}
-                      placeholder="In 5 years, I want to..."
-                      className="w-full rounded-xl border border-white/10 bg-[#171310] px-3.5 py-2.5 text-sm leading-relaxed text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                      placeholder={dict.onboarding.customVisionPlaceholder}
+                      className="w-full rounded-xl border border-tavern-border bg-tavern-surface px-3.5 py-2.5 text-sm leading-relaxed text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
                     />
                   </div>
                 )}
               </div>
 
               {error && (
-                <p className="rounded-xl border border-crimson/40 bg-crimson/10 px-3.5 py-2.5 text-xs text-[#ff9b87]">
+                <p className="rounded-xl border border-crimson/40 bg-crimson/10 px-3.5 py-2.5 text-xs text-crimson">
                   {error}
                 </p>
               )}
@@ -639,17 +642,17 @@ export function FutureProjectionFlow({
                     setError(null);
                     setStep(1);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-4 py-3 text-xs font-medium text-ash hover:text-parchment"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-tavern-border px-4 py-3 text-xs font-medium text-ash transition-colors hover:border-amber-lantern/40 hover:text-parchment"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  Back
+                  {dict.common.back}
                 </button>
                 <button
                   type="button"
                   onClick={handleStep2Next}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-lantern px-5 py-3 text-sm font-semibold text-[#14100b] transition-opacity hover:opacity-90"
+                  className={`flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-lantern px-5 py-3 text-sm font-semibold ${amberCtaText} transition-opacity hover:opacity-90`}
                 >
-                  Continue to Drift Check
+                  {dict.onboarding.step2Cta}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
@@ -663,24 +666,25 @@ export function FutureProjectionFlow({
         <div className="space-y-6">
           <div className="text-center">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-amber-lantern/90">
-              Step 3 of 4 • Reality Check
+              {dict.onboarding.step3Eyebrow}
             </p>
             <h2 className="font-display mt-3 text-3xl font-semibold leading-tight text-parchment sm:text-4xl">
-              How much of your day slips into drift?
+              {dict.onboarding.step3Title}
             </h2>
             <p className="mx-auto mt-2.5 max-w-md text-sm text-ash">
-              Scrolling, procrastinating, or unfocused hours. Be honest — this powers your 5-year
-              projection.
+              {dict.onboarding.step3Subtitle}
             </p>
           </div>
 
           <TavernCard variant="elevated" className="p-6 sm:p-7">
             <div className="space-y-6">
               {/* Interactive Drift Slider + Instant Visceral Number */}
-              <div className="rounded-xl bg-[#110e0c] p-5 text-center">
+              <div className="rounded-xl border border-tavern-border bg-tavern-bg p-5 text-center">
                 <div className="font-mono-num text-4xl font-semibold text-parchment">
                   {driftHoursPerDay.toFixed(1)}{" "}
-                  <span className="text-base font-normal text-ash">hrs / day</span>
+                  <span className="text-base font-normal text-ash">
+                    {dict.common.hoursPerDay}
+                  </span>
                 </div>
                 <input
                   type="range"
@@ -689,33 +693,32 @@ export function FutureProjectionFlow({
                   step={0.5}
                   value={driftHoursPerDay}
                   onChange={(e) => setDriftHoursPerDay(Number(e.target.value))}
-                  aria-label="Daily drift hours"
+                  aria-label={dict.onboarding.driftSliderAria}
                   className="mt-4 w-full accent-amber-lantern"
                 />
                 <p className="mt-3 text-xs text-ash">
-                  Over the next 5 years, that adds up to{" "}
-                  <strong className="font-mono-num text-[#ff9b87]">
-                    {fiveYearDriftHours.toLocaleString()} hours
-                  </strong>{" "}
-                  ({fiveYearDriftDays} full 24-hour days) lost to drift.
+                  {interpolate(dict.onboarding.driftImpactText, {
+                    hours: fiveYearDriftHours.toLocaleString(),
+                    days: fiveYearDriftDays,
+                  })}
                 </p>
               </div>
 
               {/* Primary Friction Selector */}
               <div>
                 <span className="mb-2 block text-xs font-medium text-ash">
-                  What pulls you off track most often?
+                  {dict.onboarding.frictionLabel}
                 </span>
                 <div className="grid grid-cols-2 gap-2">
-                  {FRICTION_OPTIONS.map((opt) => (
+                  {frictionOptions.map((opt, idx) => (
                     <button
-                      key={opt}
+                      key={idx}
                       type="button"
-                      onClick={() => setMainFriction(opt)}
+                      onClick={() => setMainFrictionIndex(idx)}
                       className={`rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition-colors ${
-                        mainFriction === opt
+                        mainFrictionIndex === idx
                           ? "border-amber-lantern/60 bg-amber-lantern/12 text-parchment"
-                          : "border-white/8 bg-[#120f0d] text-ash hover:border-white/20 hover:text-parchment"
+                          : "border-tavern-border bg-tavern-bg text-ash hover:border-amber-lantern/35 hover:text-parchment"
                       }`}
                     >
                       {opt}
@@ -725,19 +728,19 @@ export function FutureProjectionFlow({
               </div>
 
               {/* Compact Reality Calibration */}
-              <div className="space-y-4 rounded-xl border border-white/8 bg-[#120f0d] p-4">
+              <div className="space-y-4 rounded-xl border border-tavern-border bg-tavern-bg p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-parchment">
                     <SlidersHorizontal className="h-3.5 w-3.5 text-amber-lantern" />
-                    Reality Calibration
+                    {dict.onboarding.calibrationTitle}
                   </span>
-                  <span className="text-[11px] text-ash">Fits Day 1 to your real schedule</span>
+                  <span className="text-[11px] text-ash">{dict.onboarding.calibrationHint}</span>
                 </div>
 
                 {/* Daily Focus Budget Pills */}
                 <div>
                   <span className="mb-1.5 block text-[11px] font-medium text-ash">
-                    Realistic daily focus budget
+                    {dict.onboarding.dailyBudgetLabel}
                   </span>
                   <div className="grid grid-cols-4 gap-2">
                     {DAILY_BUDGET_OPTIONS.map((mins) => {
@@ -750,10 +753,10 @@ export function FutureProjectionFlow({
                           className={`font-mono-num rounded-lg border py-2 text-xs font-semibold transition-colors ${
                             active
                               ? "border-amber-lantern/60 bg-amber-lantern/15 text-amber-lantern"
-                              : "border-white/10 bg-[#171310] text-ash hover:border-white/25 hover:text-parchment"
+                              : "border-tavern-border bg-tavern-surface text-ash hover:border-amber-lantern/40 hover:text-parchment"
                           }`}
                         >
-                          {mins}m
+                          {interpolate(dict.common.minutesShort, { count: mins })}
                         </button>
                       );
                     })}
@@ -763,23 +766,23 @@ export function FutureProjectionFlow({
                 {/* Starting Level Pills */}
                 <div>
                   <span className="mb-1.5 block text-[11px] font-medium text-ash">
-                    Starting level across core skills
+                    {dict.onboarding.startingLevelLabel}
                   </span>
                   <div className="grid grid-cols-3 gap-2">
-                    {STARTING_LEVEL_OPTIONS.map((opt) => {
-                      const active = startingLevel === opt.value;
+                    {STARTING_LEVEL_VALUES.map((level) => {
+                      const active = startingLevel === level;
                       return (
                         <button
-                          key={opt.value}
+                          key={level}
                           type="button"
-                          onClick={() => setStartingLevel(opt.value)}
+                          onClick={() => setStartingLevel(level)}
                           className={`rounded-lg border py-2 text-xs font-medium transition-colors ${
                             active
                               ? "border-amber-lantern/60 bg-amber-lantern/15 text-parchment"
-                              : "border-white/10 bg-[#171310] text-ash hover:border-white/25 hover:text-parchment"
+                              : "border-tavern-border bg-tavern-surface text-ash hover:border-amber-lantern/40 hover:text-parchment"
                           }`}
                         >
-                          {opt.label}
+                          {dict.engine.baselineLevels[level]}
                         </button>
                       );
                     })}
@@ -793,7 +796,7 @@ export function FutureProjectionFlow({
                       htmlFor="eudaimonia-calibration-constraint"
                       className="mb-1 block text-[11px] text-ash"
                     >
-                      Constraint or peak window (optional)
+                      {dict.onboarding.constraintLabel}
                     </label>
                     <input
                       id="eudaimonia-calibration-constraint"
@@ -801,8 +804,8 @@ export function FutureProjectionFlow({
                       maxLength={200}
                       value={calibrationConstraint}
                       onChange={(e) => setCalibrationConstraint(e.target.value)}
-                      placeholder="e.g., 9–5 job, peak focus 7–9am"
-                      className="w-full rounded-lg border border-white/10 bg-[#171310] px-3 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/60 focus:outline-none"
+                      placeholder={dict.onboarding.constraintPlaceholder}
+                      className="w-full rounded-lg border border-tavern-border bg-tavern-surface px-3 py-2 text-xs text-parchment placeholder:text-ash/60 focus:border-amber-lantern/60 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -810,7 +813,7 @@ export function FutureProjectionFlow({
                       htmlFor="eudaimonia-target-90"
                       className="mb-1 block text-[11px] text-ash"
                     >
-                      90-day measurable target (optional)
+                      {dict.onboarding.target90Label}
                     </label>
                     <input
                       id="eudaimonia-target-90"
@@ -818,22 +821,22 @@ export function FutureProjectionFlow({
                       maxLength={200}
                       value={target90DayOutcome}
                       onChange={(e) => setTarget90DayOutcome(e.target.value)}
-                      placeholder="e.g., Ship v1 MVP or run 10km"
-                      className="w-full rounded-lg border border-white/10 bg-[#171310] px-3 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/60 focus:outline-none"
+                      placeholder={dict.onboarding.target90Placeholder}
+                      className="w-full rounded-lg border border-tavern-border bg-tavern-surface px-3 py-2 text-xs text-parchment placeholder:text-ash/60 focus:border-amber-lantern/60 focus:outline-none"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Progressive Disclosure: Optional Accountability Boundaries */}
-              <div className="rounded-xl border border-white/8 bg-[#120f0d]">
+              <div className="rounded-xl border border-tavern-border bg-tavern-bg">
                 <button
                   type="button"
                   aria-expanded={showBoundaries}
                   onClick={() => setShowBoundaries((v) => !v)}
                   className="flex w-full items-center justify-between px-4 py-3 text-xs text-ash hover:text-parchment"
                 >
-                  <span>Missed-day recovery settings (optional)</span>
+                  <span>{dict.onboarding.boundariesToggle}</span>
                   {showBoundaries ? (
                     <ChevronUp className="h-4 w-4" />
                   ) : (
@@ -841,11 +844,8 @@ export function FutureProjectionFlow({
                   )}
                 </button>
                 {showBoundaries && (
-                  <div className="space-y-3 border-t border-white/8 px-4 py-3.5">
-                    <p className="text-[11px] text-ash">
-                      If you miss daily quests before midnight, Eudaimonia pauses chapter milestone
-                      claims until you complete one practical recovery step.
-                    </p>
+                  <div className="space-y-3 border-t border-tavern-border px-4 py-3.5">
+                    <p className="text-[11px] text-ash">{dict.onboarding.boundariesHint}</p>
                     <div className="flex flex-wrap gap-2">
                       {(["focus", "physical", "social"] as const).map((cat) => (
                         <button
@@ -859,19 +859,19 @@ export function FutureProjectionFlow({
                               return next;
                             })
                           }
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs capitalize transition-colors ${
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${
                             boundaries[cat]
                               ? "border-amber-lantern/50 bg-amber-lantern/12 text-parchment"
-                              : "border-white/10 text-ash"
+                              : "border-tavern-border text-ash"
                           }`}
                         >
                           {boundaries[cat] && <Check className="h-3 w-3 text-amber-lantern" />}
-                          {cat}
+                          {boundaryLabels[cat]}
                         </button>
                       ))}
                     </div>
                     <label htmlFor="eudaimonia-boundaries-exclusions" className="sr-only">
-                      Physical or schedule exclusions
+                      {dict.onboarding.exclusionsPlaceholder}
                     </label>
                     <input
                       id="eudaimonia-boundaries-exclusions"
@@ -881,15 +881,15 @@ export function FutureProjectionFlow({
                       onChange={(e) =>
                         setBoundaries((p) => ({ ...p, exclusions: e.target.value }))
                       }
-                      placeholder="Any physical/schedule exclusions (optional)"
-                      className="w-full rounded-lg border border-white/10 bg-[#171310] px-3 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/60 focus:outline-none"
+                      placeholder={dict.onboarding.exclusionsPlaceholder}
+                      className="w-full rounded-lg border border-tavern-border bg-tavern-surface px-3 py-2 text-xs text-parchment placeholder:text-ash/60 focus:border-amber-lantern/60 focus:outline-none"
                     />
                   </div>
                 )}
               </div>
 
               {error && (
-                <p className="rounded-xl border border-crimson/40 bg-crimson/10 px-3.5 py-2.5 text-xs text-[#ff9b87]">
+                <p className="rounded-xl border border-crimson/40 bg-crimson/10 px-3.5 py-2.5 text-xs text-crimson">
                   {error}
                 </p>
               )}
@@ -901,18 +901,18 @@ export function FutureProjectionFlow({
                     setError(null);
                     setStep(2);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-4 py-3 text-xs font-medium text-ash hover:text-parchment"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-tavern-border px-4 py-3 text-xs font-medium text-ash transition-colors hover:border-amber-lantern/40 hover:text-parchment"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  Back
+                  {dict.common.back}
                 </button>
                 <button
                   type="button"
                   onClick={handleGenerateProjection}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-lantern px-5 py-3 text-sm font-semibold text-[#14100b] transition-opacity hover:opacity-90"
+                  className={`flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-lantern px-5 py-3 text-sm font-semibold ${amberCtaText} transition-opacity hover:opacity-90`}
                 >
                   <Sparkles className="h-4 w-4" />
-                  Reveal My 5-Year Future
+                  {dict.onboarding.step3Cta}
                 </button>
               </div>
             </div>
@@ -927,10 +927,10 @@ export function FutureProjectionFlow({
             <Flame className="h-7 w-7" />
           </div>
           <h2 className="font-display text-2xl font-semibold text-parchment">
-            Mapping your 5-year trajectory...
+            {dict.onboarding.generatingTitle}
           </h2>
           <p className="mx-auto mt-2 max-w-sm text-sm text-ash">
-            Translating your vision into a focused skill path and 3 simple daily actions.
+            {dict.onboarding.generatingSubtitle}
           </p>
         </TavernCard>
       )}
@@ -940,11 +940,15 @@ export function FutureProjectionFlow({
         <div className="space-y-5">
           <div className="text-center">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-amber-lantern">
-              Your 5-Year Projection •{" "}
-              {providerUsed === "fallback" ? "Smart Path Engine" : "AI Personalized"}
+              {interpolate(dict.onboarding.step4Eyebrow, {
+                engineLabel:
+                  providerUsed === "fallback"
+                    ? dict.onboarding.engineSmart
+                    : dict.onboarding.engineAi,
+              })}
             </p>
             <h2 className="font-display mt-2 text-3xl font-semibold text-parchment sm:text-4xl">
-              Two futures for {displayName}.
+              {interpolate(dict.onboarding.step4Title, { name: displayName })}
             </h2>
           </div>
 
@@ -952,29 +956,34 @@ export function FutureProjectionFlow({
           <div className="grid gap-3.5 sm:grid-cols-2">
             <TavernCard variant="surface" className="p-5">
               <div className="text-[11px] font-medium uppercase tracking-wider text-ash">
-                Stay on Drift Path
+                {dict.onboarding.driftPathLabel}
               </div>
-              <div className="font-mono-num mt-2 text-3xl font-semibold text-[#ff9b87]">
-                -{fiveYearDriftHours.toLocaleString()} hrs
+              <div className="font-mono-num mt-2 text-3xl font-semibold text-crimson">
+                {interpolate(dict.onboarding.driftPathValue, {
+                  hours: fiveYearDriftHours.toLocaleString(),
+                })}
               </div>
               <p className="mt-2 text-xs leading-relaxed text-ash">
-                Lost over 5 years to {mainFriction.toLowerCase()} — busy days, zero visible
-                compounding toward your vision.
+                {interpolate(dict.onboarding.driftPathBody, {
+                  friction: mainFriction.toLowerCase(),
+                })}
               </p>
             </TavernCard>
 
             <TavernCard variant="amber" className="p-5">
               <div className="text-[11px] font-medium uppercase tracking-wider text-amber-lantern">
-                Your Eudaimonia Path
+                {dict.onboarding.eudaimoniaPathLabel}
               </div>
               <div className="font-mono-num mt-2 text-3xl font-semibold text-parchment">
-                +{fiveYearCompoundedHours.toLocaleString()} hrs
+                {interpolate(dict.onboarding.eudaimoniaPathValue, {
+                  hours: fiveYearCompoundedHours.toLocaleString(),
+                })}
               </div>
               <p className="mt-2 text-xs leading-relaxed text-parchment/85">
-                Reclaiming just{" "}
-                <strong className="text-amber-lantern">{reclaimedDailyHours}h/day</strong> compounds
-                into <strong className="text-parchment">{forged.archetypeClass}</strong> across 6
-                phased chapters.
+                {interpolate(dict.onboarding.eudaimoniaPathBody, {
+                  dailyHours: reclaimedDailyHours,
+                  archetype: forged.archetypeClass,
+                })}
               </p>
             </TavernCard>
           </div>
@@ -984,10 +993,12 @@ export function FutureProjectionFlow({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-base font-semibold text-parchment">
-                  Start small. Here are your 3 quests for Day 1:
+                  {dict.onboarding.day1QuestsTitle}
                 </h3>
                 <p className="mt-0.5 text-xs text-ash">
-                  Chapter 1 of 6: {forged.chapters[0]?.title}
+                  {interpolate(dict.onboarding.day1ChapterSub, {
+                    title: forged.chapters[0]?.title ?? "",
+                  })}
                 </p>
               </div>
             </div>
@@ -996,14 +1007,14 @@ export function FutureProjectionFlow({
               {forged.dailyTemplates.map((q) => (
                 <li
                   key={q.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-[#120f0d] px-4 py-3"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-tavern-border bg-tavern-bg px-4 py-3"
                 >
                   <div>
                     <div className="text-sm font-medium text-parchment">{q.title}</div>
                     <div className="text-xs text-ash">{q.description}</div>
                   </div>
                   <span className="font-mono-num shrink-0 rounded-full bg-amber-lantern/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-lantern">
-                    +{q.xpReward} XP
+                    {interpolate(dict.common.xpAmount, { xp: q.xpReward })}
                   </span>
                 </li>
               ))}
@@ -1013,16 +1024,16 @@ export function FutureProjectionFlow({
               <button
                 type="button"
                 onClick={() => setStep(3)}
-                className="w-full rounded-xl border border-white/10 px-4 py-3 text-xs font-medium text-ash hover:text-parchment sm:w-auto"
+                className="w-full rounded-xl border border-tavern-border px-4 py-3 text-xs font-medium text-ash transition-colors hover:border-amber-lantern/40 hover:text-parchment sm:w-auto"
               >
-                Adjust Inputs
+                {dict.onboarding.adjustInputs}
               </button>
               <button
                 type="button"
                 onClick={handleStartDay1}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-lantern px-6 py-3.5 text-sm font-semibold text-[#14100b] transition-opacity hover:opacity-90 sm:w-auto"
+                className={`flex w-full items-center justify-center gap-2 rounded-xl bg-amber-lantern px-6 py-3.5 text-sm font-semibold ${amberCtaText} transition-opacity hover:opacity-90 sm:w-auto`}
               >
-                Start Day 1
+                {dict.onboarding.startDay1}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
@@ -1039,38 +1050,41 @@ export function FutureProjectionFlow({
   }
 
   return (
-    <div className="relative z-10 h-dvh w-full overflow-y-auto overscroll-y-contain">
+    <div className="relative z-10 h-dvh w-full overflow-y-auto overscroll-y-contain bg-tavern-bg text-parchment">
       <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-between px-5 py-7 sm:px-8 sm:py-10">
         {/* Minimal Top Header */}
-        <header className="flex items-center justify-between">
+        <header className="flex items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2.5">
             <img
               src="/brand/logo-hearth-laurel.jpg"
-              alt="Eudaimonia"
-              className="h-8 w-8 rounded-lg border border-white/15"
+              alt={dict.common.appName}
+              className="h-8 w-8 rounded-lg border border-tavern-border"
             />
             <span className="font-display text-sm font-semibold tracking-tight text-parchment">
-              Eudaimonia
+              {dict.common.appName}
             </span>
           </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <PreferenceControls variant="topbar" />
+
             {hydrated && state && !isResetFlow ? (
               <Link
                 href="/tavern"
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3.5 py-1.5 text-xs font-medium text-parchment transition-colors hover:bg-white/[0.12]"
+                className="inline-flex items-center gap-1.5 rounded-full border border-tavern-border bg-tavern-surface px-3.5 py-1.5 text-xs font-medium text-parchment transition-colors hover:border-amber-lantern/40"
               >
-                Continue as {state.displayName}
+                {interpolate(dict.nav.continueAs, { name: state.displayName })}
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             ) : (
               <button
                 type="button"
                 onClick={handleDemo}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-ash transition-colors hover:bg-white/[0.1] hover:text-parchment"
+                className="inline-flex items-center gap-1.5 rounded-full border border-tavern-border bg-tavern-surface px-3.5 py-1.5 text-xs font-medium text-ash transition-colors hover:border-amber-lantern/40 hover:text-parchment"
               >
                 <Compass className="h-3.5 w-3.5 text-amber-lantern" />
-                Preview 14-day demo
+                <span className="hidden sm:inline">{dict.nav.previewDemo}</span>
+                <span className="sm:hidden">{dict.nav.demoShort}</span>
               </button>
             )}
           </div>
@@ -1078,8 +1092,8 @@ export function FutureProjectionFlow({
 
         {flowContent}
 
-        <footer className="text-center text-[11px] text-ash/70">
-          Simple daily discipline • Habit pattern insights • Built for your 5-year self
+        <footer className="text-center text-[11px] text-ash/75">
+          {dict.onboarding.footerTagline}
         </footer>
       </div>
     </div>

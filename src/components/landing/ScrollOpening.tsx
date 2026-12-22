@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowRight, Check, Cloud, Flame, Shield, Sparkles, X } from "lucide-react";
 import { useGame } from "@/components/providers/GameProvider";
+import { useLanguage, useTheme } from "@/components/providers/PreferencesProvider";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
+import { PreferenceControls } from "@/components/ui/PreferenceControls";
 import { AuthSyncPanel } from "@/components/auth/AuthSyncPanel";
 import { QuestOrbit } from "./QuestOrbit";
 
@@ -26,6 +28,8 @@ function formatTimeUntilMidnight(now: Date): string {
 
 export function ScrollOpening({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const { resolvedTheme } = useTheme();
+  const { lang, dict, interpolate } = useLanguage();
   const {
     state,
     hydrated,
@@ -34,6 +38,8 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
     clearAuthCallbackFlag,
     loadSampleVeteran,
   } = useGame();
+
+  const isLightTheme = resolvedTheme === "light";
 
   // Refs for scroll-linked sections & GPU-animated targets (zero 60fps React re-renders)
   const chapter1Ref = useRef<HTMLElement | null>(null);
@@ -216,66 +222,78 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
     }
   }, [state, router]);
 
-  const isLightNav = navTheme === "light";
+  const isLightNav = isLightTheme || navTheme === "light";
 
   return (
-    <div className="relative z-40 w-full bg-[#0B0A09] text-parchment">
+    <div
+      className={`relative z-40 w-full ${
+        isLightTheme ? "bg-[#F6F1E8] text-[#1E1A16]" : "bg-[#0B0A09] text-[#F5EFE6]"
+      }`}
+    >
       {/* 1. Top Fixed Minimal Nav — zero backdrop-blur, pure color/opacity transition */}
       <header
         className={`fixed inset-x-0 top-0 z-50 transition-colors duration-300 ${
           isLightNav
-            ? "border-b border-[#171411]/10 bg-[#EFE4D2]/95 text-[#171411]"
+            ? navScrolled || navTheme === "light"
+              ? "border-b border-[#171411]/10 bg-[#EFE4D2]/95 text-[#171411]"
+              : "border-b border-transparent bg-transparent text-[#171411]"
             : navScrolled
-              ? "border-b border-parchment/10 bg-[#0B0A09]/95 text-parchment"
-              : "border-b border-transparent bg-transparent text-parchment"
+              ? "border-b border-[#F5EFE6]/10 bg-[#0B0A09]/95 text-[#F5EFE6]"
+              : "border-b border-transparent bg-transparent text-[#F5EFE6]"
         }`}
       >
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6 lg:px-8">
           {/* Left: Crest + Wordmark */}
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-            className="flex items-center gap-2.5 text-left focus:outline-none"
+            className="flex shrink-0 items-center gap-2.5 text-left focus:outline-none"
           >
             <span className="relative h-7 w-7 shrink-0 overflow-hidden rounded-full border border-[#D6B26E]/55 bg-[#171411] sm:h-8 sm:w-8">
               <img
                 src="/brand/logo-hearth-laurel.jpg"
-                alt="Eudaimonia crest"
+                alt={dict.common.appName}
                 className="h-full w-full object-cover"
               />
             </span>
             <span className="font-editorial text-lg font-semibold tracking-tight sm:text-2xl">
-              Eudaimonia
+              {dict.common.appName}
             </span>
           </button>
 
           {/* Center: 1-line premise */}
           <p
-            className={`hidden max-w-md truncate text-center text-xs tracking-wide lg:block ${
-              isLightNav ? "text-[#171411]/70" : "text-parchment/65"
+            className={`hidden max-w-sm truncate text-center text-xs tracking-wide xl:block ${
+              isLightNav ? "text-[#171411]/70" : "text-[#F5EFE6]/65"
             }`}
           >
-            One 5-year vision. Daily quests that compound who you become.
+            {dict.landing.navPremise}
           </p>
 
-          {/* Right: 14-day demo + Sign In/Synced + optional Open Today + Build Your Path pill */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+          {/* Right: 14-day demo + PreferenceControls + Sign In/Synced + optional Open Today + Build Your Path pill */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={handleLoadDemo}
-              className={`hidden rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:inline-flex ${
+              className={`hidden rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors md:inline-flex ${
                 isLightNav
                   ? "text-[#171411]/70 hover:bg-[#171411]/8 hover:text-[#171411]"
-                  : "text-parchment/65 hover:bg-parchment/8 hover:text-parchment"
+                  : "text-[#F5EFE6]/65 hover:bg-[#F5EFE6]/8 hover:text-[#F5EFE6]"
               }`}
             >
-              14-day demo
+              {dict.nav.demoShort}
             </button>
+
+            <PreferenceControls variant="topbar" surface={isLightNav ? "light" : "dark"} />
 
             <button
               type="button"
               onClick={() => setShowAuthModal(true)}
-              aria-label={cloudEmail ? `Synced as ${cloudEmail}. Open account settings` : "Sign in to Eudaimonia"}
+              aria-label={
+                cloudEmail
+                  ? interpolate(dict.nav.syncedAs, { email: cloudEmail })
+                  : dict.auth.signInTitle
+              }
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:px-3 ${
                 isLightNav
                   ? cloudEmail
@@ -283,20 +301,26 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
                     : "border-[#171411]/20 bg-[#171411]/5 text-[#171411]/85 hover:bg-[#171411]/10"
                   : cloudEmail
                     ? "border-[#C9A24B]/45 bg-[#F5A623]/12 text-[#F5A623] hover:bg-[#F5A623]/20"
-                    : "border-parchment/20 bg-parchment/5 text-parchment/90 hover:border-[#C9A24B]/50 hover:text-parchment"
+                    : "border-[#F5EFE6]/20 bg-[#F5EFE6]/5 text-[#F5EFE6]/90 hover:border-[#C9A24B]/50 hover:text-[#F5EFE6]"
               }`}
             >
               <Cloud className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{cloudEmail ? "Synced" : "Sign In"}</span>
+              <span className="hidden xs:inline sm:inline">
+                {cloudEmail ? dict.auth.synced : dict.auth.signIn}
+              </span>
             </button>
 
             {hydrated && state ? (
               <Link
                 href="/tavern"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#D6B26E]/55 bg-[#F5A623]/15 px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-[#F5A623] transition-colors hover:bg-[#F5A623]/25 sm:px-3.5"
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors sm:px-3.5 ${
+                  isLightNav
+                    ? "border-[#B86B00]/45 bg-[#D4820A]/15 text-[#8A4F00] hover:bg-[#D4820A]/25"
+                    : "border-[#D6B26E]/55 bg-[#F5A623]/15 text-[#F5A623] hover:bg-[#F5A623]/25"
+                }`}
               >
-                <span className="hidden sm:inline">Open Today</span>
-                <span className="sm:hidden">Today</span>
+                <span className="hidden sm:inline">{dict.nav.openToday}</span>
+                <span className="sm:hidden">{dict.nav.today}</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             ) : null}
@@ -310,49 +334,76 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
                   : "bg-[#F5EFE6] text-[#171411] hover:bg-[#E7DAC6]"
               }`}
             >
-              <span className="hidden sm:inline">Build Your Path</span>
-              <span className="sm:hidden">Start</span>
+              <span className="hidden sm:inline">{dict.nav.buildYourPath}</span>
+              <span className="sm:hidden">{dict.nav.start}</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* 2. CHAPTER 01 — Deep Obsidian Full-Viewport Stage */}
+      {/* 2. CHAPTER 01 — Full-Viewport Hero Stage (Deep Obsidian in Dark / Morning Parchment in Light) */}
       <section
         ref={chapter1Ref}
-        className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-[#0B0A09] px-4 pt-24 pb-10 sm:px-6 sm:pt-28 sm:pb-12"
+        className={`relative flex min-h-screen flex-col justify-between overflow-hidden px-4 pt-24 pb-10 sm:px-6 sm:pt-28 sm:pb-12 ${
+          isLightTheme ? "bg-[#F6F1E8] text-[#1E1A16]" : "bg-[#0B0A09] text-[#F5EFE6]"
+        }`}
       >
         {/* Subtle warm hearth radial overhead glow (pure CSS gradient, zero blur filter) */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
           style={{
-            background:
-              "radial-gradient(ellipse 72% 46% at 50% 0%, rgba(214, 178, 110, 0.11), rgba(245, 166, 35, 0.03) 45%, transparent 72%)",
+            background: isLightTheme
+              ? "radial-gradient(ellipse 72% 46% at 50% 0%, rgba(212, 130, 10, 0.14), rgba(184, 107, 0, 0.04) 45%, transparent 72%)"
+              : "radial-gradient(ellipse 72% 46% at 50% 0%, rgba(214, 178, 110, 0.11), rgba(245, 166, 35, 0.03) 45%, transparent 72%)",
           }}
         />
 
         <div className="relative z-10 mx-auto flex w-full max-w-[1380px] flex-1 flex-col items-center justify-center">
           {/* Chapter eyebrow */}
-          <div className="mb-3 flex items-center gap-3 text-[11px] font-medium tracking-[0.26em] uppercase text-[#D6B26E]/80 sm:mb-4">
-            <span className="h-px w-7 bg-[#D6B26E]/40" aria-hidden="true" />
-            <span>Chapter I · Daily Architecture</span>
-            <span className="h-px w-7 bg-[#D6B26E]/40" aria-hidden="true" />
+          <div
+            className={`mb-3 flex items-center gap-3 text-[11px] font-medium tracking-[0.26em] uppercase sm:mb-4 ${
+              isLightTheme ? "text-[#8C6730]" : "text-[#D6B26E]/80"
+            }`}
+          >
+            <span
+              className={`h-px w-7 ${isLightTheme ? "bg-[#8C6730]/40" : "bg-[#D6B26E]/40"}`}
+              aria-hidden="true"
+            />
+            <span>{dict.landing.heroEyebrow}</span>
+            <span
+              className={`h-px w-7 ${isLightTheme ? "bg-[#8C6730]/40" : "bg-[#D6B26E]/40"}`}
+              aria-hidden="true"
+            />
           </div>
 
           {/* Giant edge-to-edge editorial serif headline */}
           <h1
-            className="font-editorial w-full text-center font-normal tracking-[-0.03em] text-[#F5EFE6] uppercase"
+            className={`font-editorial w-full text-center font-normal tracking-[-0.03em] uppercase ${
+              isLightTheme ? "text-[#1E1A16]" : "text-[#F5EFE6]"
+            }`}
             style={{
-              fontSize: "clamp(3.15rem, 11.2vw, 10.25rem)",
-              lineHeight: 0.88,
+              fontSize:
+                lang === "vi"
+                  ? "clamp(2.35rem, 7.6vw, 6.8rem)"
+                  : "clamp(3.15rem, 11.2vw, 10.25rem)",
+              lineHeight: lang === "vi" ? 0.96 : 0.88,
             }}
           >
-            Build Your Future
+            {dict.landing.heroTitle}
           </h1>
 
+          {/* Hero subtitle */}
+          <p
+            className={`mt-3 max-w-xl text-center text-sm sm:mt-4 sm:text-base ${
+              isLightTheme ? "text-[#5F564C]" : "text-[#F5EFE6]/70"
+            }`}
+          >
+            {dict.landing.heroSubtitle}
+          </p>
+
           {/* 3D Perspective Orbiting Quest Ring */}
-          <div className="mt-2 w-full sm:-mt-2">
+          <div className="mt-2 w-full sm:-mt-1">
             <QuestOrbit scrollProgressRef={ch1ProgressRef} />
           </div>
         </div>
@@ -362,17 +413,25 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={handleLoadDemo}
-            className="text-xs font-medium text-parchment/60 underline underline-offset-4 transition-colors hover:text-parchment sm:hidden"
+            className={`text-xs font-medium underline underline-offset-4 transition-colors md:hidden ${
+              isLightTheme
+                ? "text-[#5F564C] hover:text-[#1E1A16]"
+                : "text-[#F5EFE6]/60 hover:text-[#F5EFE6]"
+            }`}
           >
-            Try 14-day sample journey
+            {dict.nav.demoFull}
           </button>
 
           <button
             type="button"
             onClick={() => chapter2Ref.current?.scrollIntoView({ behavior: "smooth" })}
-            className="group flex flex-col items-center gap-1.5 text-[10px] font-medium tracking-[0.24em] uppercase text-parchment/55 transition-colors hover:text-[#D6B26E]"
+            className={`group flex flex-col items-center gap-1.5 text-[10px] font-medium tracking-[0.24em] uppercase transition-colors ${
+              isLightTheme
+                ? "text-[#5F564C] hover:text-[#8C6730]"
+                : "text-[#F5EFE6]/55 hover:text-[#D6B26E]"
+            }`}
           >
-            <span>Scroll to see how your days compound</span>
+            <span>{dict.landing.scrollCue}</span>
             <ArrowDown className="scroll-cue-anim h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
@@ -381,13 +440,17 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
       {/* 3. CHAPTER 02 — Organic Radial Transition into Warm Sunlit Parchment */}
       <section
         ref={chapter2Ref}
-        className="relative overflow-hidden bg-[#0B0A09] text-[#171411]"
+        className={`relative overflow-hidden text-[#171411] ${
+          isLightTheme ? "bg-[#F6F1E8]" : "bg-[#0B0A09]"
+        }`}
       >
         {/* GPU-composited radial sunlight dome expanding smoothly with scroll */}
         <div
           ref={radialMaskRef}
           aria-hidden="true"
-          className="pointer-events-none absolute top-[-18vw] left-1/2 h-[170vw] w-[170vw] min-h-[1250px] min-w-[1250px] rounded-full bg-[#EFE4D2] will-change-transform"
+          className={`pointer-events-none absolute top-[-18vw] left-1/2 h-[170vw] w-[170vw] min-h-[1250px] min-w-[1250px] rounded-full will-change-transform ${
+            isLightTheme ? "bg-[#EDE2CE]" : "bg-[#EFE4D2]"
+          }`}
           style={{
             transform: "translate3d(-50%, 0, 0) scale3d(0.45, 0.45, 1)",
             opacity: 0.3,
@@ -397,7 +460,9 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
         {/* Solid parchment backing below the seam so lower chapter stays seamlessly sunlit */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-36 bottom-0 bg-[#EFE4D2]"
+          className={`pointer-events-none absolute inset-x-0 top-36 bottom-0 ${
+            isLightTheme ? "bg-[#EDE2CE]" : "bg-[#EFE4D2]"
+          }`}
         />
 
         <div className="relative z-10 mx-auto flex min-h-screen max-w-7xl flex-col justify-between px-4 pt-28 pb-20 sm:px-6 sm:pt-36 sm:pb-24 lg:px-8">
@@ -405,11 +470,11 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
           <div className="flex flex-col items-center text-center">
             <div className="flex items-center gap-3 text-[11px] font-medium tracking-[0.26em] uppercase text-[#7A5E35]">
               <span className="h-px w-7 bg-[#7A5E35]/40" aria-hidden="true" />
-              <span>Chapter II · Daily Cutoff</span>
+              <span>{dict.landing.ch2Eyebrow}</span>
               <span className="h-px w-7 bg-[#7A5E35]/40" aria-hidden="true" />
             </div>
-            <p className="mt-3 max-w-md text-sm text-[#171411]/70">
-              Every day closes at local midnight. Real proof builds momentum; missed days get a clean reset.
+            <p className="mt-3 max-w-md text-sm text-[#171411]/75">
+              {dict.landing.ch2Subtitle}
             </p>
           </div>
 
@@ -417,8 +482,8 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
           <div className="relative my-14 flex min-h-[260px] items-center justify-center sm:my-20 sm:min-h-[360px]">
             {/* Enormous subtle background editorial serif live clock */}
             <div
-              aria-label={`Time remaining until daily cutoff: ${countdown}`}
-              className="font-editorial pointer-events-none select-none text-center font-normal leading-none tracking-[-0.04em] text-[#171411]/[0.095]"
+              aria-label={interpolate(dict.landing.countdownAria, { countdown })}
+              className="font-editorial pointer-events-none select-none text-center font-normal leading-none tracking-[-0.04em] text-[#171411]/[0.11]"
               style={{
                 fontSize: "clamp(4.4rem, 18.5vw, 16.5rem)",
                 fontVariantNumeric: "tabular-nums",
@@ -468,7 +533,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
                 >
                   <img
                     src="/brand/logo-hearth-laurel.jpg"
-                    alt="Eudaimonia Hearth & Laurel Crest"
+                    alt={dict.common.appName}
                     className="h-full w-full rounded-full object-cover"
                   />
                 </div>
@@ -476,9 +541,11 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
             </div>
 
             {/* Live label beneath the clock */}
-            <div className="pointer-events-none absolute bottom-0 flex items-center gap-2 text-[11px] font-medium tracking-[0.22em] uppercase text-[#171411]/55">
+            <div className="pointer-events-none absolute bottom-0 flex items-center gap-2 text-[11px] font-medium tracking-[0.22em] uppercase text-[#171411]/60">
               <span className="h-1.5 w-1.5 rounded-full bg-[#B55B34]" aria-hidden="true" />
-              <span className="font-mono-num">Local Midnight Cutoff · {countdown}</span>
+              <span className="font-mono-num">
+                {interpolate(dict.landing.countdownLabel, { countdown })}
+              </span>
             </div>
           </div>
 
@@ -487,30 +554,26 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
             <div className="space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.18em] uppercase text-[#8C6730]">
                 <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Daily Midnight Cutoff</span>
+                <span>{dict.landing.ch2Col1Label}</span>
               </div>
               <h2 className="font-editorial text-2xl font-semibold leading-tight text-[#171411] sm:text-3xl">
-                Honest progress tracking that never fakes growth.
+                {dict.landing.ch2Col1Title}
               </h2>
               <p className="text-sm leading-relaxed text-[#171411]/75">
-                Every daily quest asks for a quick note of real proof before 00:00. Completed quests
-                earn XP toward your 5-year journey; missed quests assign one practical recovery step
-                tomorrow so a slip never turns into weeks of drift.
+                {dict.landing.ch2Col1Body}
               </p>
             </div>
 
             <div className="space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.18em] uppercase text-[#8C6730]">
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Planned Rest Days</span>
+                <span>{dict.landing.ch2Col2Label}</span>
               </div>
               <h2 className="font-editorial text-2xl font-semibold leading-tight text-[#171411] sm:text-3xl">
-                Consistency built for years, not a 4-day sprint.
+                {dict.landing.ch2Col2Title}
               </h2>
               <p className="text-sm leading-relaxed text-[#171411]/75">
-                Every 10 consistent days earns a Planned Rest Day. When exams, travel, or illness
-                come up, pause a day in advance—keeping your streak and skill progress intact
-                without guilt or burnout.
+                {dict.landing.ch2Col2Body}
               </p>
             </div>
           </div>
@@ -520,14 +583,16 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
       {/* 4. CHAPTER 03 — Warm Parchment Editorial Split Showcase */}
       <section
         ref={chapter3Ref}
-        className="relative overflow-hidden border-t border-[#171411]/12 bg-[#EFE4D2] px-4 py-20 text-[#171411] sm:px-6 sm:py-28 lg:px-8"
+        className={`relative overflow-hidden border-t border-[#171411]/12 px-4 py-20 text-[#171411] sm:px-6 sm:py-28 lg:px-8 ${
+          isLightTheme ? "bg-[#EDE2CE]" : "bg-[#EFE4D2]"
+        }`}
       >
         <div className="mx-auto max-w-7xl">
           {/* Chapter eyebrow */}
           <div className="mb-12 flex flex-col items-center text-center sm:mb-16">
             <div className="flex items-center gap-3 text-[11px] font-medium tracking-[0.26em] uppercase text-[#7A5E35]">
               <span className="h-px w-7 bg-[#7A5E35]/40" aria-hidden="true" />
-              <span>Chapter III · Pattern Clarity</span>
+              <span>{dict.landing.ch3Eyebrow}</span>
               <span className="h-px w-7 bg-[#7A5E35]/40" aria-hidden="true" />
             </div>
           </div>
@@ -539,75 +604,86 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
               <h2
                 className="font-editorial font-normal tracking-[-0.03em] text-[#171411] uppercase"
                 style={{
-                  fontSize: "clamp(2.5rem, 5.6vw, 5.2rem)",
-                  lineHeight: 0.9,
+                  fontSize: lang === "vi" ? "clamp(2.2rem, 4.8vw, 4.4rem)" : "clamp(2.5rem, 5.6vw, 5.2rem)",
+                  lineHeight: 0.92,
                 }}
               >
-                Tell
+                {dict.landing.ch3LeftTitle1}
                 <br />
-                Future
+                {dict.landing.ch3LeftTitle2}
                 <br />
-                Self
+                {dict.landing.ch3LeftTitle3}
               </h2>
-              <p className="mt-4 hidden text-xs tracking-[0.14em] uppercase text-[#171411]/55 lg:block">
-                60-second evening campfire
+              <p className="mt-4 hidden text-xs tracking-[0.14em] uppercase text-[#171411]/60 lg:block">
+                {dict.landing.ch3LeftCaption}
               </p>
             </div>
 
-            {/* Center crisp dark mobile phone mockup */}
+            {/* Center crisp dark mobile phone mockup (explicit dark palette so it stays legible in both themes) */}
             <div className="flex justify-center">
               <div
                 ref={phoneMockupRef}
-                className="relative w-[296px] rounded-[36px] border-[6px] border-[#241E19] bg-[#110F0D] p-4 text-[#F5EFE6] shadow-[0_18px_24px_rgba(23,20,17,0.24)] will-change-transform sm:w-[322px] sm:p-5"
+                className="relative w-[296px] rounded-[36px] border-[6px] border-[#241E19] bg-[#110F0D] p-4 text-[#F5EFE6] shadow-[0_18px_28px_rgba(23,20,17,0.24)] will-change-transform sm:w-[322px] sm:p-5"
               >
                 {/* Phone notch / speaker */}
                 <div className="mx-auto mb-4 h-1.5 w-16 rounded-full bg-[#2B241E]" aria-hidden="true" />
 
                 {/* App status header */}
-                <div className="flex items-center justify-between border-b border-parchment/10 pb-3">
+                <div className="flex items-center justify-between border-b border-[#F5EFE6]/10 pb-3">
                   <div>
                     <p className="font-mono-num text-[10px] tracking-[0.16em] uppercase text-[#D6B26E]">
-                      Day 14 · Evening Check-In
+                      {dict.landing.phoneEyebrow}
                     </p>
-                    <p className="font-editorial mt-0.5 text-xl font-semibold text-parchment">
-                      Evening Campfire
+                    <p className="font-editorial mt-0.5 text-xl font-semibold text-[#F5EFE6]">
+                      {dict.landing.phoneTitle}
                     </p>
                   </div>
                   <span className="font-mono-num inline-flex items-center gap-1 rounded-full border border-[#5BB374]/35 bg-[#5BB374]/12 px-2.5 py-1 text-[10px] font-semibold text-[#5BB374]">
                     <Flame className="h-3 w-3" aria-hidden="true" />
-                    14d
+                    {interpolate(dict.common.daysShort, { count: 14 })}
                   </span>
                 </div>
 
                 {/* Logged quests preview */}
                 <div className="mt-3.5 space-y-2">
                   {[
-                    { title: "Phone outside room · 60m", xp: "+40 XP" },
-                    { title: "Shipped auth flow PR", xp: "+55 XP" },
-                    { title: "25m run, no headphones", xp: "+35 XP" },
+                    {
+                      title: dict.landing.phoneQuest1,
+                      xp: interpolate(dict.common.xpAmount, { xp: 40 }),
+                    },
+                    {
+                      title: dict.landing.phoneQuest2,
+                      xp: interpolate(dict.common.xpAmount, { xp: 55 }),
+                    },
+                    {
+                      title: dict.landing.phoneQuest3,
+                      xp: interpolate(dict.common.xpAmount, { xp: 35 }),
+                    },
                   ].map((q) => (
                     <div
                       key={q.title}
-                      className="flex items-center justify-between rounded-xl border border-parchment/8 bg-[#1A1613] px-3 py-2"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#F5EFE6]/10 bg-[#1A1613] px-3 py-2"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#5BB374]/20 text-[#5BB374]">
                           <Check className="h-2.5 w-2.5" aria-hidden="true" />
                         </span>
-                        <span className="text-xs text-parchment/90">{q.title}</span>
+                        <span className="truncate text-xs text-[#F5EFE6]/90">{q.title}</span>
                       </div>
-                      <span className="font-mono-num text-[10px] text-[#D6B26E]">{q.xp}</span>
+                      <span className="font-mono-num shrink-0 text-[10px] text-[#D6B26E]">
+                        {q.xp}
+                      </span>
                     </div>
                   ))}
                 </div>
 
                 {/* Discipline rating bar */}
-                <div className="mt-3.5 rounded-xl border border-parchment/8 bg-[#171411] p-3">
+                <div className="mt-3.5 rounded-xl border border-[#F5EFE6]/10 bg-[#171411] p-3">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-parchment/65">Discipline Rating</span>
+                    <span className="text-[#F5EFE6]/65">{dict.landing.phoneDisciplineLabel}</span>
                     <span className="font-mono-num font-semibold text-[#F5A623]">9 / 10</span>
                   </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-parchment/10">
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#F5EFE6]/10">
                     <div className="h-full w-[90%] rounded-full bg-[#F5A623]" />
                   </div>
                 </div>
@@ -616,15 +692,16 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
                 <div className="mt-3.5 rounded-2xl border border-[#D6B26E]/35 bg-[#1D1813] p-3.5">
                   <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] uppercase text-[#F5A623]">
                     <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    <span>Habit Pattern Insight</span>
+                    <span>{dict.landing.phoneInsightLabel}</span>
                   </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-parchment/85">
-                    You finish <span className="font-semibold text-parchment">92% of deep work</span>{" "}
-                    on mornings when your phone stays outside the bedroom before 9:00 AM.
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#F5EFE6]/85">
+                    {dict.landing.phoneInsightBody}
                   </p>
-                  <div className="mt-2.5 flex items-center justify-between border-t border-parchment/10 pt-2 text-[10px] text-parchment/60">
-                    <span>Reclaimed this week</span>
-                    <span className="font-mono-num font-semibold text-[#5BB374]">+4.5 hrs</span>
+                  <div className="mt-2.5 flex items-center justify-between border-t border-[#F5EFE6]/10 pt-2 text-[10px] text-[#F5EFE6]/60">
+                    <span>{dict.landing.phoneReclaimedLabel}</span>
+                    <span className="font-mono-num font-semibold text-[#5BB374]">
+                      {dict.landing.phoneReclaimedValue}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -635,18 +712,18 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
               <h2
                 className="font-editorial font-normal tracking-[-0.03em] text-[#171411] uppercase"
                 style={{
-                  fontSize: "clamp(2.5rem, 5.6vw, 5.2rem)",
-                  lineHeight: 0.9,
+                  fontSize: lang === "vi" ? "clamp(2.2rem, 4.8vw, 4.4rem)" : "clamp(2.5rem, 5.6vw, 5.2rem)",
+                  lineHeight: 0.92,
                 }}
               >
-                Spot
+                {dict.landing.ch3RightTitle1}
                 <br />
-                Your
+                {dict.landing.ch3RightTitle2}
                 <br />
-                Patterns
+                {dict.landing.ch3RightTitle3}
               </h2>
-              <p className="mt-4 hidden text-xs tracking-[0.14em] uppercase text-[#171411]/55 lg:block">
-                Compounding growth log
+              <p className="mt-4 hidden text-xs tracking-[0.14em] uppercase text-[#171411]/60 lg:block">
+                {dict.landing.ch3RightCaption}
               </p>
             </div>
           </div>
@@ -655,21 +732,19 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
           <div className="mt-16 grid gap-8 border-t border-[#171411]/15 pt-8 md:grid-cols-2 md:gap-14">
             <div className="space-y-2">
               <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#8C6730]">
-                Evening Campfire Reflection
+                {dict.landing.ch3Col1Label}
               </p>
               <p className="text-sm leading-relaxed text-[#171411]/75">
-                Log one win, one friction point, and an honest discipline score before midnight. No
-                long journaling essays—just crisp signal your future self can actually act on.
+                {dict.landing.ch3Col1Body}
               </p>
             </div>
 
             <div className="space-y-2">
               <p className="text-xs font-semibold tracking-[0.18em] uppercase text-[#8C6730]">
-                Real Data Over Motivation
+                {dict.landing.ch3Col2Label}
               </p>
               <p className="text-sm leading-relaxed text-[#171411]/75">
-                As weeks stack, your Growth Log reveals which mornings unlock flow and which
-                triggers steal your hours—turning self-improvement into calm engineering.
+                {dict.landing.ch3Col2Body}
               </p>
             </div>
           </div>
@@ -690,7 +765,7 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
             showFloatingCta ? "pointer-events-auto" : "pointer-events-none"
           }`}
         >
-          <span>Build Your Path</span>
+          <span>{dict.nav.buildYourPath}</span>
           <ArrowDown className="h-3.5 w-3.5 text-[#D6B26E]" aria-hidden="true" />
         </button>
       </div>
@@ -699,15 +774,16 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
       <section
         id="vision-builder"
         ref={visionBuilderRef}
-        className="relative scroll-mt-16 bg-[#0F0D0B] text-parchment"
+        className="relative scroll-mt-16 bg-tavern-bg text-parchment"
       >
-        {/* Subtle top hairline glow marking transition back into warm obsidian */}
+        {/* Subtle top hairline glow marking transition into Vision Builder */}
         <div
           aria-hidden="true"
           className="pointer-events-none h-px w-full"
           style={{
-            background:
-              "linear-gradient(90deg, transparent 0%, rgba(214, 178, 110, 0.38) 50%, transparent 100%)",
+            background: isLightTheme
+              ? "linear-gradient(90deg, transparent 0%, rgba(154, 116, 38, 0.35) 50%, transparent 100%)"
+              : "linear-gradient(90deg, transparent 0%, rgba(214, 178, 110, 0.38) 50%, transparent 100%)",
           }}
         />
         {children}
@@ -717,25 +793,23 @@ export function ScrollOpening({ children }: { children: React.ReactNode }) {
       {showAuthModal && (
         <ModalPortal
           onClose={() => setShowAuthModal(false)}
-          ariaLabel="Sign in to Eudaimonia"
+          ariaLabel={dict.auth.signInTitle}
         >
           <TavernCard variant="elevated" className="my-auto w-full max-w-md p-6">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-semibold text-parchment">
-                  {cloudEmail ? "Account & Sync" : "Sign in to Eudaimonia"}
+                  {cloudEmail ? dict.nav.accountModalTitle : dict.auth.signInTitle}
                 </h2>
                 <p className="mt-1 text-xs text-ash">
-                  {cloudEmail
-                    ? "Manage your cloud sync and password."
-                    : "Sync your 5-year path across every device."}
+                  {cloudEmail ? dict.auth.manageSyncSubtitle : dict.auth.signInSubtitle}
                 </p>
               </div>
               <button
                 type="button"
-                aria-label="Close sign in dialog"
+                aria-label={dict.auth.closeDialogAria}
                 onClick={() => setShowAuthModal(false)}
-                className="rounded-lg p-1 text-ash hover:bg-white/5 hover:text-parchment"
+                className="rounded-lg p-1 text-ash transition-colors hover:bg-parchment/5 hover:text-parchment"
               >
                 <X className="h-4 w-4" />
               </button>

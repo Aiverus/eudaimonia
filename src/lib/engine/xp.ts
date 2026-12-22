@@ -7,31 +7,31 @@ export const ATTRIBUTE_META: Record<
   vitality: {
     label: "Vitality",
     short: "VIT",
-    color: "#6BB87B",
+    color: "#3F9155",
     description: "Physical stamina, health, sleep, and bodily resilience.",
   },
   intellect: {
     label: "Intellect",
     short: "INT",
-    color: "#6CA6CD",
+    color: "#4A82AA",
     description: "Deep study, critical thinking, memory, and mastery of ideas.",
   },
   craft: {
     label: "Craft",
     short: "CRF",
-    color: "#F5A623",
+    color: "#C87A0A",
     description: "Tangible execution, building, career skill, and creative output.",
   },
   willpower: {
     label: "Willpower",
     short: "WIL",
-    color: "#E06D32",
+    color: "#CC5D24",
     description: "Focus, follow-through, resisting distractions, and staying consistent.",
   },
   charisma: {
     label: "Charisma",
     short: "CHA",
-    color: "#D4A373",
+    color: "#A87342",
     description: "Communication, leadership, community, and social courage.",
   },
 };

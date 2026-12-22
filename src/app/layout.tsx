@@ -1,7 +1,37 @@
 import type { Metadata, Viewport } from "next";
+import {
+  Cormorant_Garamond,
+  JetBrains_Mono,
+  Plus_Jakarta_Sans,
+} from "next/font/google";
 import "./globals.css";
+import { PreferencesProvider } from "@/components/providers/PreferencesProvider";
 import { GameProvider } from "@/components/providers/GameProvider";
 import { HearthBackdrop } from "@/components/layout/HearthBackdrop";
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const cormorantGaramond = Cormorant_Garamond({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700"],
+  style: ["normal", "italic"],
+  variable: "--font-editorial",
+  display: "swap",
+});
+
+const jetBrainsMono = JetBrains_Mono({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
+  display: "swap",
+});
+
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("eudaimonia_theme");var r=t==="light"?"light":t==="system"?(window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):"dark";var el=document.documentElement;el.dataset.theme=r;el.style.colorScheme=r;var l=localStorage.getItem("eudaimonia_lang");if(l==="en"||l==="vi"){el.lang=l;}}catch(e){}})();`;
 
 export const metadata: Metadata = {
   title: "Eudaimonia — Build Your 5-Year Self",
@@ -29,18 +59,19 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${plusJakartaSans.variable} ${cormorantGaramond.variable} ${jetBrainsMono.variable}`}
+    >
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="font-sans antialiased text-parchment selection:bg-amber-lantern/25 selection:text-parchment">
-        <HearthBackdrop />
-        <GameProvider>{children}</GameProvider>
+        <PreferencesProvider>
+          <HearthBackdrop />
+          <GameProvider>{children}</GameProvider>
+        </PreferencesProvider>
       </body>
     </html>
   );

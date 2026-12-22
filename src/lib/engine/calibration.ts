@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import { addDaysToDayKey, getLocalDateKey, isWeekendDayKey } from "./decay";
 import { getOverallCharacterLevel } from "./xp";
+import { getDictionary, interpolate, type Language } from "@/lib/i18n";
 
 export const DEFAULT_REALITY_CALIBRATION: RealityCalibration = {
   dailyBudgetMinutes: 90,
@@ -37,6 +38,10 @@ export const TIER_LABELS: Record<MilestoneTier, string> = {
   3: "Output",
   4: "Capstone",
 };
+
+export function getTierLabel(tier: MilestoneTier, lang: Language = "en"): string {
+  return getDictionary(lang).engine.tiers[tier] ?? TIER_LABELS[tier];
+}
 
 export const TIER_XP_MULTIPLIER: Record<MilestoneTier, number> = {
   1: 1.0,
@@ -82,14 +87,15 @@ export function getTodayBudgetMinutes(
 }
 
 const DISTANCE_WORD_BEFORE_RE =
-  /\b(?:run|runs|running|sprint|sprints|sprinting|swim|swims|swimming|row|rows|rowing|dash|track|jog|jogging|freestyle|distance|x|\d+x)$/i;
+  /(?:^|[^\p{L}\p{N}])(?:run|runs|running|sprint|sprints|sprinting|swim|swims|swimming|row|rows|rowing|dash|track|jog|jogging|freestyle|distance|x|\d+x|chạy|chay|bơi|boi|đạp|dap|bộ|bo|cự\s+ly|quãng\s+đường)$/iu;
 const DISTANCE_WORD_AFTER_RE =
-  /^(?:run|runs|running|sprint|sprints|sprinting|swim|swims|swimming|row|rows|rowing|dash|track|meter|meters|metre|metres|jog|jogging|lap|laps|freestyle|intervals?)\b/i;
+  /^(?:run|runs|running|sprint|sprints|sprinting|swim|swims|swimming|row|rows|rowing|dash|track|meter|meters|metre|metres|jog|jogging|lap|laps|freestyle|intervals?|chạy|chay|bơi|boi|mét|met|vòng|vong|nước\s+rút)(?=$|[^\p{L}\p{N}])/iu;
 
 /**
- * Parses a focus duration from a quest title (e.g., "60m", "35 min", "1h 30m", "1.5h").
+ * Parses a focus duration from a quest title in English or Vietnamese
+ * (e.g., "60m", "35 min", "1h 30m", "1.5h", "60p", "45 phút", "1g 30p", "1 giờ 30 phút", "1.5 giờ", "2g").
  * Defaults to 25 minutes when no explicit duration is present.
- * Avoids false-matching distance meters like "800m", "400m sprint", or "run 100m".
+ * Avoids false-matching distance meters like "800m", "400m sprint", "run 100m", or "chạy 400m".
  */
 export function parseDurationMinutesFromTitle(title: string): {
   minutes: number;
@@ -97,9 +103,9 @@ export function parseDurationMinutesFromTitle(title: string): {
 } {
   const clamp = (mins: number) => Math.max(1, Math.min(240, Math.round(mins)));
 
-  // 1. Match combined "1h 30m" / "2hr 15min"
+  // 1. Match combined hours + minutes ("1h 30m", "2hr 15min", "1g 30p", "1 giờ 30 phút")
   const combined = title.match(
-    /\b(\d+)\s*(?:h|hr|hrs|hour|hours)\s*(\d+)\s*(?:m|min|mins|minute|minutes)\b/i
+    /(?:^|[^\p{L}\p{N}])(\d+)\s*(?:hours?|hrs?|hr|h|giờ|g)\s*(\d+)\s*(?:minutes?|mins?|min|m|phút|p)(?=$|[^\p{L}\p{N}])/iu
   );
   if (combined) {
     const total = Number(combined[1]) * 60 + Number(combined[2]);
@@ -108,8 +114,10 @@ export function parseDurationMinutesFromTitle(title: string): {
     }
   }
 
-  // 2. Match explicit minute units ("35 min", "25 minutes", "45 mins")
-  const explicitMins = title.match(/\b(\d+)\s*(?:min|mins|minute|minutes)\b/i);
+  // 2. Match explicit minute units ("35 min", "25 minutes", "45 mins", "45 phút")
+  const explicitMins = title.match(
+    /(?:^|[^\p{L}\p{N}])(\d+)\s*(?:minutes?|mins?|min|phút)(?=$|[^\p{L}\p{N}])/iu
+  );
   if (explicitMins) {
     const val = Number(explicitMins[1]);
     if (Number.isFinite(val) && val > 0) {
@@ -117,7 +125,16 @@ export function parseDurationMinutesFromTitle(title: string): {
     }
   }
 
-  // 3. Match short "Nm" (e.g., "60m", "35m"), rejecting meter distances (e.g., "800m", "400m sprint", "run 100m")
+  // 3. Match Vietnamese short "Np" (e.g., "60p", "45p")
+  const viShortMinsRegex = /(?:^|[^\p{L}\p{N}])(\d+)\s*p(?=$|[^\p{L}\p{N}])/giu;
+  let viShortMatch: RegExpExecArray | null;
+  while ((viShortMatch = viShortMinsRegex.exec(title)) !== null) {
+    const val = Number(viShortMatch[1]);
+    if (!Number.isFinite(val) || val <= 0 || val > 180) continue;
+    return { minutes: clamp(val), detected: true };
+  }
+
+  // 4. Match short "Nm" (e.g., "60m", "35m"), rejecting meter distances (e.g., "800m", "400m sprint", "run 100m", "chạy 400m")
   const shortMinsRegex = /\b(\d+)\s*m\b/gi;
   let shortMatch: RegExpExecArray | null;
   while ((shortMatch = shortMinsRegex.exec(title)) !== null) {
@@ -131,13 +148,16 @@ export function parseDurationMinutesFromTitle(title: string): {
     return { minutes: clamp(val), detected: true };
   }
 
-  // 4. Match hours "1h", "1.5h", "2 hours"
-  const hrsMatch = title.match(/\b(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/i);
-  if (hrsMatch) {
-    const val = Number(hrsMatch[1]) * 60;
-    if (Number.isFinite(val) && val > 0) {
-      return { minutes: clamp(val), detected: true };
-    }
+  // 5. Match hours "1h", "1.5h", "2 hours", "1.5 giờ", "2g" (reject weight like "200g")
+  const hrsRegex =
+    /(?:^|[^\p{L}\p{N}])(\d+(?:[.,]\d+)?)\s*(hours?|hrs?|hr|h|giờ|g)(?=$|[^\p{L}\p{N}])/giu;
+  let hrsMatch: RegExpExecArray | null;
+  while ((hrsMatch = hrsRegex.exec(title)) !== null) {
+    const rawHours = Number(hrsMatch[1].replace(",", "."));
+    const unit = hrsMatch[2].toLowerCase();
+    if (!Number.isFinite(rawHours) || rawHours <= 0) continue;
+    if (unit === "g" && rawHours > 12) continue;
+    return { minutes: clamp(rawHours * 60), detected: true };
   }
 
   return { minutes: 25, detected: false };
@@ -187,6 +207,15 @@ export function evaluateTimeBudget(
   };
 }
 
+export function evaluateDailyFeasibility(
+  state: CharacterState,
+  dayKey: string = state.currentDayKey,
+  _lang: Language = "en"
+): TimeBudgetEvaluation {
+  void _lang;
+  return evaluateTimeBudget(state, dayKey);
+}
+
 function scaleMinutesByFactor(baseMinutes: number, multiplier: number): number {
   return Math.max(10, Math.round((baseMinutes * multiplier) / 5) * 5);
 }
@@ -207,15 +236,16 @@ export function syncDurationInDescription(
   }
   const escapedPrev = String(Math.round(previousMinutes));
   const pattern = new RegExp(
-    `\\b${escapedPrev}(\\s*-\\s*(?:minute|min)|\\s+(?:minutes|minute|mins|min)|m)\\b`,
-    "gi"
+    `(?<![\\p{L}\\p{N}])${escapedPrev}(\\s*-\\s*(?:minute|min)|\\s+(?:minutes|minute|mins|min|phút)|[mp])(?![\\p{L}\\p{N}])`,
+    "giu"
   );
   return description.replace(pattern, `${Math.round(nextMinutes)}$1`);
 }
 
 function replaceLeadingDurationInTitle(title: string, minutes: number): string {
-  if (/^\d{1,3}m\b/i.test(title)) {
-    return title.replace(/^\d{1,3}m\b/i, `${minutes}m`);
+  const match = title.match(/^(\d{1,3})([mp])(?=$|[^\p{L}\p{N}])/iu);
+  if (match) {
+    return title.replace(/^(\d{1,3})([mp])(?=$|[^\p{L}\p{N}])/iu, `${minutes}$2`);
   }
   return title;
 }
@@ -359,6 +389,16 @@ const FILLER_PHRASES = new Set([
   "testing",
   "asdf",
   "qwerty",
+  "xong",
+  "xong rồi",
+  "đã xong",
+  "đã làm",
+  "hoàn thành",
+  "làm xong",
+  "rồi",
+  "ổn",
+  "tốt",
+  "không có gì",
 ]);
 
 const FILLER_WORDS = new Set([
@@ -396,6 +436,16 @@ const FILLER_WORDS = new Set([
   "really",
   "very",
   "so",
+  "xong",
+  "rồi",
+  "đã",
+  "làm",
+  "hoàn",
+  "thành",
+  "ổn",
+  "tốt",
+  "nay",
+  "hôm",
 ]);
 
 function isLowSignalFiller(rawText: string): boolean {
@@ -426,20 +476,22 @@ function isLowSignalFiller(rawText: string): boolean {
   return false;
 }
 
-export function validateDailyProof(proofText: string): { valid: boolean; error?: string } {
+export function validateDailyProof(
+  proofText: string,
+  lang: Language = "en"
+): { valid: boolean; error?: string } {
+  const dict = getDictionary(lang).engine.proofValidation;
   const trimmed = proofText.trim();
   if (trimmed.length < 15) {
     return {
       valid: false,
-      error:
-        "Daily proof must be at least 15 characters describing what you concretely did or observed.",
+      error: dict.dailyTooShort,
     };
   }
   if (isLowSignalFiller(trimmed)) {
     return {
       valid: false,
-      error:
-        "Write specific, real proof (avoid filler like 'done', 'ok', or repeated characters) to claim XP.",
+      error: dict.dailyFiller,
     };
   }
   return { valid: true };
@@ -485,14 +537,15 @@ export function getWeeklyPrerequisiteStatus(
 export function validateWeeklyProof(
   state: CharacterState,
   quest: Quest,
-  proof: QuestProofInput
+  proof: QuestProofInput,
+  lang: Language = "en"
 ): { valid: boolean; error?: string } {
-  const dailyCheck = validateDailyProof(proof.proofText);
+  const dict = getDictionary(lang).engine.proofValidation;
+  const dailyCheck = validateDailyProof(proof.proofText, lang);
   if (!dailyCheck.valid) {
     return {
       valid: false,
-      error:
-        "Weekly Challenge requires a concrete proof summary (at least 15 non-filler characters).",
+      error: dict.weeklySummaryRequired,
     };
   }
 
@@ -501,7 +554,10 @@ export function validateWeeklyProof(
   if (!prereq.met && (overrideText.length < 15 || isLowSignalFiller(overrideText))) {
     return {
       valid: false,
-      error: `Weekly Challenge prerequisite not met (${prereq.completedCount}/${prereq.requiredCount} related dailies in the last 7 days). Log more dailies or provide a 15+ char override justification.`,
+      error: interpolate(dict.weeklyPrereqNotMet, {
+        completed: prereq.completedCount,
+        required: prereq.requiredCount,
+      }),
     };
   }
 
@@ -513,8 +569,7 @@ export function validateWeeklyProof(
   if (!metricValid) {
     return {
       valid: false,
-      error:
-        "Weekly Challenge requires a measurable outcome or number (e.g., 'Published 1,200-word writeup with 4 peer replies').",
+      error: dict.weeklyMetricRequired,
     };
   }
 
@@ -543,8 +598,10 @@ function isValidHttpUrl(url?: string): boolean {
 export function getBossCriteriaStatus(
   state: CharacterState,
   quest: Quest,
-  draftProof?: Partial<QuestProofInput>
+  draftProof?: Partial<QuestProofInput>,
+  lang: Language = "en"
 ): BossCriteriaStatus {
+  const criteriaDict = getDictionary(lang).engine.proofValidation.bossCriteria;
   const proofUrl = draftProof?.proofUrl ?? quest.proofUrl ?? "";
   const proofText = (draftProof?.proofText ?? quest.proofText ?? "").trim();
   const metricText = (draftProof?.proofOutcomeMetric ?? quest.proofOutcomeMetric ?? "").trim();
@@ -568,22 +625,22 @@ export function getBossCriteriaStatus(
   const criteria: BossCriterion[] = [
     {
       id: "artifact",
-      label: "Live https:// link or tangible artifact description (30+ chars)",
+      label: criteriaDict.artifact,
       met: hasArtifact,
     },
     {
       id: "metric",
-      label: "Measurable key metric or real-world impact (10+ chars)",
+      label: criteriaDict.metric,
       met: hasMetric,
     },
     {
       id: "reflection",
-      label: "Chapter reflection & lessons learned (25+ chars)",
+      label: criteriaDict.reflection,
       met: hasReflection,
     },
     {
       id: "prerequisites",
-      label: "Milestone prerequisites met (5+ consistent days or 3+ chapter quests)",
+      label: criteriaDict.prerequisites,
       met: hasPrerequisites,
     },
   ];
@@ -595,6 +652,29 @@ export function getBossCriteriaStatus(
     allMet: metCount === 4,
     criteria,
   };
+}
+
+export function validateBossProof(
+  state: CharacterState,
+  quest: Quest,
+  proof: QuestProofInput,
+  lang: Language = "en"
+): { valid: boolean; error?: string; status: BossCriteriaStatus } {
+  const status = getBossCriteriaStatus(state, quest, proof, lang);
+  if (!status.allMet) {
+    const dict = getDictionary(lang).engine.proofValidation;
+    const missing = status.criteria.find((c) => !c.met);
+    return {
+      valid: false,
+      status,
+      error: interpolate(dict.bossCriteriaMissing, {
+        total: status.totalCount,
+        met: status.metCount,
+        missing: missing?.label ?? dict.bossDefaultMissing,
+      }),
+    };
+  }
+  return { valid: true, status };
 }
 
 // ---------------------------------------------------------------------------
@@ -612,8 +692,10 @@ export interface AdaptiveDomainTier {
 
 export function computeAdaptiveDomainTier(
   state: CharacterState,
-  skillId: string
+  skillId: string,
+  lang: Language = "en"
 ): AdaptiveDomainTier {
+  const adaptiveDict = getDictionary(lang).engine.adaptive;
   const skill = state.skills.find((s) => s.id === skillId);
   const calibration = getRealityCalibration(state);
   const overallLevel = getOverallCharacterLevel(state.skills);
@@ -668,24 +750,39 @@ export function computeAdaptiveDomainTier(
 
   let recommendation: "promote" | "hold" | "recalibrate" = "hold";
   let effectiveTier: MilestoneTier = baseTier;
-  let suggestionText = `Holding at Tier ${baseTier} (${TIER_LABELS[baseTier]}) — steady momentum.`;
+  let suggestionText = interpolate(adaptiveDict.hold, {
+    tier: baseTier,
+    label: getTierLabel(baseTier, lang),
+  });
 
   if (sampleSize >= 2 && trailing7DayRate >= 75) {
     recommendation = "promote";
     effectiveTier = Math.min(4, baseTier + 1) as MilestoneTier;
+    const effLabel = getTierLabel(effectiveTier, lang);
     suggestionText =
       effectiveTier > baseTier
-        ? `7-day completion is ${trailing7DayRate}% — promoted to Tier ${effectiveTier} (${TIER_LABELS[effectiveTier]}) with higher XP & deeper reps.`
-        : `7-day completion is ${trailing7DayRate}% — operating at peak Tier 4 (Capstone) cadence.`;
+        ? interpolate(adaptiveDict.promote, {
+            rate: trailing7DayRate,
+            tier: effectiveTier,
+            label: effLabel,
+          })
+        : interpolate(adaptiveDict.promotePeak, {
+            rate: trailing7DayRate,
+            label: effLabel,
+          });
   } else if (sampleSize >= 2 && trailing7DayRate < 40) {
     recommendation = "recalibrate";
     effectiveTier = Math.max(1, baseTier - 1) as MilestoneTier;
-    suggestionText = `7-day completion dipped to ${trailing7DayRate}% — recalibrating lighter to Tier ${effectiveTier} (${TIER_LABELS[effectiveTier]}) to rebuild rhythm.`;
+    suggestionText = interpolate(adaptiveDict.recalibrate, {
+      rate: trailing7DayRate,
+      tier: effectiveTier,
+      label: getTierLabel(effectiveTier, lang),
+    });
   }
 
   return {
     tier: effectiveTier,
-    tierLabel: TIER_LABELS[effectiveTier],
+    tierLabel: getTierLabel(effectiveTier, lang),
     trailing7DayRate,
     recommendation,
     suggestionText,
@@ -703,8 +800,10 @@ export interface WeeklyRecalibrationSuggestion {
 }
 
 export function getWeeklyRecalibrationSuggestions(
-  state: CharacterState
+  state: CharacterState,
+  lang: Language = "en"
 ): WeeklyRecalibrationSuggestion[] {
+  const dict = getDictionary(lang).engine.recalibration;
   const cutoff = addDaysToDayKey(state.currentDayKey, -6);
   const recentLogs = state.dailyLogs.filter(
     (l) =>
@@ -729,7 +828,8 @@ export function getWeeklyRecalibrationSuggestions(
       (note) =>
         note.length > 4 &&
         note.toLowerCase() !== "none" &&
-        note.toLowerCase() !== "none noted."
+        note.toLowerCase() !== "none noted." &&
+        note.toLowerCase() !== "không ghi nhận."
     );
   const latestObstacle = meaningfulObstacles[meaningfulObstacles.length - 1];
 
@@ -750,18 +850,25 @@ export function getWeeklyRecalibrationSuggestions(
     ).length;
 
     if (missedCount >= 3) {
+      const disciplineClause =
+        avgDiscipline > 0
+          ? interpolate(dict.disciplineClause, { avg: avgDiscipline })
+          : "";
       const obstacleClause = latestObstacle
-        ? ` Recent check-in obstacle: "${latestObstacle.slice(0, 80)}".`
+        ? interpolate(dict.obstacleClause, { obstacle: latestObstacle.slice(0, 80) })
         : "";
       suggestions.push({
         skillId: skill.id,
         skillName: skill.name,
         missedCount,
         avgDiscipline,
-        reason: `${skill.name} was missed ${missedCount} times in the last 7 days${
-          avgDiscipline > 0 ? ` (avg discipline ${avgDiscipline}/5)` : ""
-        }.${obstacleClause}`,
-        suggestion: `Switch to Light capacity mode (0.7x duration) or lower your weekday budget for ${skill.name} until completion rebounds above 75%.`,
+        reason: interpolate(dict.skillMissedReason, {
+          skillName: skill.name,
+          count: missedCount,
+          disciplineClause,
+          obstacleClause,
+        }),
+        suggestion: interpolate(dict.skillSuggestion, { skillName: skill.name }),
         recommendedMode: "light",
       });
     }
@@ -778,16 +885,22 @@ export function getWeeklyRecalibrationSuggestions(
     const primarySkill = unlockedSkills[0];
     if (primarySkill) {
       const obstacleClause = latestObstacle
-        ? ` Recurring obstacle: "${latestObstacle.slice(0, 80)}".`
+        ? interpolate(dict.recurringObstacleClause, {
+            obstacle: latestObstacle.slice(0, 80),
+          })
         : "";
       suggestions.push({
         skillId: primarySkill.id,
         skillName: primarySkill.name,
         missedCount: totalLogMisses,
         avgDiscipline,
-        reason: `Average discipline dropped to ${avgDiscipline}/5 across the last ${recentLogs.length} check-ins (${totalLogMisses} missed reps).${obstacleClause}`,
-        suggestion:
-          "Activate Light mode for 3–5 days to protect momentum without breaking your streak.",
+        reason: interpolate(dict.lowDisciplineReason, {
+          avg: avgDiscipline,
+          logs: recentLogs.length,
+          misses: totalLogMisses,
+          obstacleClause,
+        }),
+        suggestion: dict.lowDisciplineSuggestion,
         recommendedMode: "light",
       });
     }
@@ -795,3 +908,5 @@ export function getWeeklyRecalibrationSuggestions(
 
   return suggestions;
 }
+
+export const buildWeeklyRecalibration = getWeeklyRecalibrationSuggestions;

@@ -12,6 +12,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useGame } from "@/components/providers/GameProvider";
+import { useLanguage, useTheme } from "@/components/providers/PreferencesProvider";
 
 interface AuthSyncPanelProps {
   onAuthenticated?: () => void;
@@ -55,6 +56,8 @@ function GoogleIcon() {
 
 export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPanelProps) {
   const idPrefix = useId();
+  const { resolvedTheme } = useTheme();
+  const { dict, interpolate } = useLanguage();
   const {
     cloudAvailable,
     cloudEmail,
@@ -93,9 +96,11 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
   const isBusy = busyAction !== null;
+  const isLight = resolvedTheme === "light";
+  const amberCtaText = isLight ? "text-[#FFFDF9]" : "text-[#141210]";
 
   const inputClass =
-    "w-full rounded-xl border border-[#C9A24B]/18 bg-[#141210] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 transition-colors focus:border-[#F5A623]/75 focus:outline-none";
+    "w-full rounded-xl border border-tavern-border bg-tavern-bg px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/60 transition-colors focus:border-amber-lantern/75 focus:outline-none";
 
   async function handleRetrySync() {
     setRetrying(true);
@@ -111,7 +116,7 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
     if (newPassword.length < 6) {
       setPasswordUpdateFeedback({
         ok: false,
-        message: "Password must be at least 6 characters.",
+        message: dict.auth.passwordTooShort,
       });
       return;
     }
@@ -227,16 +232,16 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
     return (
       <div className={compact ? "space-y-3" : "space-y-4"}>
         {/* Connected status card */}
-        <div className="flex items-start gap-3 rounded-xl border border-[#C9A24B]/25 bg-[#1C1916] px-3.5 py-3">
-          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#5BB374]/15 text-verdant">
+        <div className="flex items-start gap-3 rounded-xl border border-gold/30 bg-tavern-surface px-3.5 py-3">
+          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-verdant/15 text-verdant">
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-medium tracking-wider uppercase text-gold">
-              Cloud Sync Active
+              {dict.auth.cloudSyncActive}
             </p>
             <p className="mt-0.5 truncate text-sm font-medium text-parchment">
-              Synced as {cloudEmail}
+              {interpolate(dict.auth.syncedAs, { email: cloudEmail })}
             </p>
           </div>
         </div>
@@ -245,7 +250,7 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
         {storageError && (
           <div
             role="status"
-            className="flex flex-col gap-2.5 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-xs text-[#ffb09e]"
+            className="flex flex-col gap-2.5 rounded-xl border border-crimson/35 bg-crimson/10 p-3 text-xs text-crimson"
           >
             <div className="flex items-start gap-2">
               <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -255,19 +260,19 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
               type="button"
               onClick={handleRetrySync}
               disabled={retrying}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-crimson/40 bg-[#241F1B] px-3 py-2 text-xs font-semibold text-parchment transition-colors hover:border-[#F5A623]/50 hover:text-[#F5A623] disabled:opacity-60"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-crimson/40 bg-tavern-walnut px-3 py-2 text-xs font-semibold text-parchment transition-colors hover:border-amber-lantern/50 hover:text-amber-lantern disabled:opacity-60"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${retrying ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
-              {retrying ? "Retrying Sync..." : "Retry Cloud Sync"}
+              {retrying ? dict.auth.retryingSync : dict.auth.retryCloudSync}
             </button>
           </div>
         )}
 
         {/* Collapsible Set / Update Password disclosure */}
-        <div className="rounded-xl border border-white/[0.08] bg-[#1C1916]">
+        <div className="rounded-xl border border-tavern-border bg-tavern-surface">
           <button
             type="button"
             aria-expanded={showUpdatePassword}
@@ -276,11 +281,11 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
               setShowUpdatePassword((prev) => !prev);
               setPasswordUpdateFeedback(null);
             }}
-            className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-parchment/90 transition-colors hover:text-[#F5A623]"
+            className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-parchment/90 transition-colors hover:text-amber-lantern"
           >
             <span className="inline-flex items-center gap-2">
-              <KeyRound className="h-3.5 w-3.5 text-[#C9A24B]" aria-hidden="true" />
-              Set / Update Password
+              <KeyRound className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
+              {dict.auth.setUpdatePassword}
             </span>
             <ChevronDown
               className={`h-3.5 w-3.5 text-ash transition-transform ${
@@ -294,18 +299,17 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
             <form
               id={updatePasswordPanelId}
               onSubmit={handleUpdatePassword}
-              className="space-y-2.5 border-t border-white/[0.07] px-3.5 py-3"
+              className="space-y-2.5 border-t border-tavern-border px-3.5 py-3"
             >
               <p className="text-[11px] leading-relaxed text-ash">
-                Add a password so you can sign in instantly with Gmail or email on any device
-                without waiting for a link.
+                {dict.auth.passwordHint}
               </p>
               <div>
                 <label
                   htmlFor={newPasswordInputId}
                   className="mb-1 block text-[11px] font-medium text-parchment/85"
                 >
-                  New password
+                  {dict.auth.newPasswordLabel}
                 </label>
                 <input
                   id={newPasswordInputId}
@@ -315,24 +319,24 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
                   autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="At least 6 characters"
+                  placeholder={dict.auth.passwordPlaceholder}
                   className={inputClass}
                 />
               </div>
               <button
                 type="submit"
                 disabled={updatingPassword || newPassword.length < 6}
-                className="w-full rounded-xl bg-[#F5A623] px-3.5 py-2 text-xs font-semibold text-[#141210] transition-opacity hover:opacity-90 disabled:opacity-55"
+                className={`w-full rounded-xl bg-amber-lantern px-3.5 py-2 text-xs font-semibold ${amberCtaText} transition-opacity hover:opacity-90 disabled:opacity-55`}
               >
-                {updatingPassword ? "Saving..." : "Save Password"}
+                {updatingPassword ? dict.common.saving : dict.auth.savePassword}
               </button>
               {passwordUpdateFeedback && (
                 <p
                   role={passwordUpdateFeedback.ok ? "status" : "alert"}
                   className={`rounded-lg px-2.5 py-2 text-[11px] ${
                     passwordUpdateFeedback.ok
-                      ? "border border-[#5BB374]/30 bg-[#5BB374]/10 text-[#9ce0b0]"
-                      : "border border-crimson/35 bg-crimson/10 text-[#ffb09e]"
+                      ? "border border-verdant/30 bg-verdant/10 text-verdant"
+                      : "border border-crimson/35 bg-crimson/10 text-crimson"
                   }`}
                 >
                   {passwordUpdateFeedback.message}
@@ -347,10 +351,10 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
           type="button"
           onClick={handleSignOut}
           disabled={signingOut}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#241F1B] px-4 py-2.5 text-sm font-medium text-parchment transition-colors hover:border-[#C9A24B]/40 hover:text-white disabled:opacity-60"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-tavern-border bg-tavern-walnut px-4 py-2.5 text-sm font-medium text-parchment transition-colors hover:border-gold/50 hover:bg-tavern-walnut/80 disabled:opacity-60"
         >
           <LogOut className="h-3.5 w-3.5 text-ash" aria-hidden="true" />
-          {signingOut ? "Signing Out..." : "Sign Out"}
+          {signingOut ? dict.auth.signingOut : dict.auth.signOut}
         </button>
       </div>
     );
@@ -373,15 +377,19 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
           type="button"
           onClick={handleGoogleSignIn}
           disabled={isBusy}
-          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-[#C9A24B]/28 bg-[#241F1B] px-4 py-2.5 text-sm font-semibold text-parchment transition-colors hover:border-[#F5A623]/60 hover:bg-[#2c251f] disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-gold/30 bg-tavern-walnut px-4 py-2.5 text-sm font-semibold text-parchment transition-colors hover:border-amber-lantern/60 hover:bg-tavern-walnut/80 disabled:opacity-60"
         >
           <GoogleIcon />
-          <span>{busyAction === "google" ? "Connecting to Google..." : "Continue with Google"}</span>
+          <span>
+            {busyAction === "google"
+              ? dict.auth.connectingGoogle
+              : dict.auth.continueWithGoogle}
+          </span>
         </button>
 
         {googleOAuthEnabled === false && (
           <p className="text-center text-[11px] text-ash">
-            Google sign-in isn&apos;t enabled in Supabase yet — Password and Magic Link work below.
+            {dict.auth.googleNotEnabled}
           </p>
         )}
 
@@ -390,8 +398,8 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
             role={googleFeedback.ok ? "status" : "alert"}
             className={`rounded-xl px-3 py-2 text-xs ${
               googleFeedback.ok
-                ? "border border-[#5BB374]/30 bg-[#5BB374]/10 text-[#9ce0b0]"
-                : "border border-crimson/35 bg-crimson/10 text-[#ffb09e]"
+                ? "border border-verdant/30 bg-verdant/10 text-verdant"
+                : "border border-crimson/35 bg-crimson/10 text-crimson"
             }`}
           >
             {googleFeedback.message}
@@ -401,18 +409,18 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
 
       {/* Divider */}
       <div className="flex items-center gap-3">
-        <span className="h-px flex-1 bg-white/[0.08]" aria-hidden="true" />
+        <span className="h-px flex-1 bg-tavern-border" aria-hidden="true" />
         <span className="text-[11px] font-medium tracking-wide text-ash">
-          or continue with Gmail / email
+          {dict.auth.orContinueWithEmail}
         </span>
-        <span className="h-px flex-1 bg-white/[0.08]" aria-hidden="true" />
+        <span className="h-px flex-1 bg-tavern-border" aria-hidden="true" />
       </div>
 
       {/* 2-tab switcher */}
       <div
         role="tablist"
-        aria-label="Email sign-in method"
-        className="grid grid-cols-2 gap-1 rounded-xl border border-white/[0.07] bg-[#141210] p-1"
+        aria-label={dict.auth.emailMethodAria}
+        className="grid grid-cols-2 gap-1 rounded-xl border border-tavern-border bg-tavern-bg p-1"
       >
         <button
           id={passwordTabId}
@@ -426,12 +434,12 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
           }}
           className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
             activeTab === "password"
-              ? "bg-[#241F1B] text-[#F5A623] shadow-sm"
+              ? "bg-tavern-surface text-amber-lantern shadow-sm"
               : "text-ash hover:text-parchment"
           }`}
         >
           <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-          Password
+          {dict.auth.tabPassword}
         </button>
         <button
           id={magicTabId}
@@ -445,12 +453,12 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
           }}
           className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
             activeTab === "magic"
-              ? "bg-[#241F1B] text-[#F5A623] shadow-sm"
+              ? "bg-tavern-surface text-amber-lantern shadow-sm"
               : "text-ash hover:text-parchment"
           }`}
         >
           <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-          Magic Link / Code
+          {dict.auth.tabMagic}
         </button>
       </div>
 
@@ -463,7 +471,11 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
           className="space-y-3"
         >
           {/* Sign In vs Create Account pill toggle */}
-          <div className="flex items-center gap-1.5" role="group" aria-label="Account mode">
+          <div
+            className="flex items-center gap-1.5"
+            role="group"
+            aria-label={dict.auth.accountModeAria}
+          >
             <button
               type="button"
               aria-pressed={passwordMode === "signin"}
@@ -474,11 +486,11 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
               }}
               className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
                 passwordMode === "signin"
-                  ? "border border-[#C9A24B]/45 bg-[#241F1B] text-parchment"
+                  ? "border border-gold/45 bg-tavern-walnut text-parchment"
                   : "border border-transparent text-ash hover:text-parchment"
               }`}
             >
-              Sign In
+              {dict.auth.modeSignIn}
             </button>
             <button
               type="button"
@@ -489,11 +501,11 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
               }}
               className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
                 passwordMode === "signup"
-                  ? "border border-[#C9A24B]/45 bg-[#241F1B] text-parchment"
+                  ? "border border-gold/45 bg-tavern-walnut text-parchment"
                   : "border border-transparent text-ash hover:text-parchment"
               }`}
             >
-              Create Account
+              {dict.auth.modeCreateAccount}
             </button>
           </div>
 
@@ -503,7 +515,7 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
                 htmlFor={emailInputId}
                 className="mb-1 block text-xs font-medium text-parchment/90"
               >
-                Gmail or email
+                {dict.auth.emailLabel}
               </label>
               <input
                 id={emailInputId}
@@ -512,7 +524,7 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@gmail.com"
+                placeholder={dict.auth.emailPlaceholder}
                 className={inputClass}
               />
             </div>
@@ -522,7 +534,7 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
                 htmlFor={passwordInputId}
                 className="mb-1 block text-xs font-medium text-parchment/90"
               >
-                Password
+                {dict.auth.passwordLabel}
               </label>
               <input
                 id={passwordInputId}
@@ -532,7 +544,7 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
                 autoComplete={passwordMode === "signin" ? "current-password" : "new-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 6 characters"
+                placeholder={dict.auth.passwordPlaceholder}
                 className={inputClass}
               />
             </div>
@@ -540,15 +552,15 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
             <button
               type="submit"
               disabled={isBusy}
-              className="w-full rounded-xl bg-[#F5A623] px-4 py-2.5 text-sm font-semibold text-[#141210] transition-opacity hover:opacity-90 disabled:opacity-60"
+              className={`w-full rounded-xl bg-amber-lantern px-4 py-2.5 text-sm font-semibold ${amberCtaText} transition-opacity hover:opacity-90 disabled:opacity-60`}
             >
               {busyAction === "password"
                 ? passwordMode === "signin"
-                  ? "Signing In..."
-                  : "Creating Account..."
+                  ? dict.auth.signingIn
+                  : dict.auth.creatingAccount
                 : passwordMode === "signin"
-                  ? "Sign In & Sync"
-                  : "Create Account"}
+                  ? dict.auth.signInAndSync
+                  : dict.auth.createAccount}
             </button>
           </form>
 
@@ -556,13 +568,13 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
           {awaitingSignupConfirmation && (
             <form
               onSubmit={handleVerifyOtp}
-              className="space-y-2.5 rounded-xl border border-[#C9A24B]/28 bg-[#1C1916] p-3"
+              className="space-y-2.5 rounded-xl border border-gold/30 bg-tavern-surface p-3"
             >
               <label
                 htmlFor={otpInputId}
                 className="block text-xs font-medium text-parchment"
               >
-                Confirm with 6-digit code or link from Gmail
+                {dict.auth.confirmCodeLabel}
               </label>
               <input
                 id={otpInputId}
@@ -571,15 +583,15 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
                 autoComplete="one-time-code"
                 value={otpInput}
                 onChange={(e) => setOtpInput(e.target.value)}
-                placeholder="123456 or paste confirmation link"
+                placeholder={dict.auth.confirmCodePlaceholder}
                 className={inputClass}
               />
               <button
                 type="submit"
                 disabled={isBusy || !email.trim() || !otpInput.trim()}
-                className="w-full rounded-xl border border-[#C9A24B]/45 bg-[#241F1B] px-3.5 py-2 text-xs font-semibold text-[#F5A623] transition-colors hover:bg-[#2c251f] disabled:opacity-55"
+                className="w-full rounded-xl border border-gold/45 bg-tavern-walnut px-3.5 py-2 text-xs font-semibold text-amber-lantern transition-colors hover:bg-tavern-walnut/80 disabled:opacity-55"
               >
-                {busyAction === "verify" ? "Verifying..." : "Verify & Sync"}
+                {busyAction === "verify" ? dict.auth.verifying : dict.auth.verifyAndSync}
               </button>
             </form>
           )}
@@ -600,7 +612,7 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
                 htmlFor={emailInputId}
                 className="mb-1 block text-xs font-medium text-parchment/90"
               >
-                Gmail or email
+                {dict.auth.emailLabel}
               </label>
               <input
                 id={emailInputId}
@@ -609,7 +621,7 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@gmail.com"
+                placeholder={dict.auth.emailPlaceholder}
                 className={inputClass}
               />
             </div>
@@ -617,22 +629,22 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
             <button
               type="submit"
               disabled={isBusy}
-              className="w-full rounded-xl bg-[#F5A623] px-4 py-2.5 text-sm font-semibold text-[#141210] transition-opacity hover:opacity-90 disabled:opacity-60"
+              className={`w-full rounded-xl bg-amber-lantern px-4 py-2.5 text-sm font-semibold ${amberCtaText} transition-opacity hover:opacity-90 disabled:opacity-60`}
             >
-              {busyAction === "magic" ? "Sending Magic Link..." : "Send Magic Link"}
+              {busyAction === "magic" ? dict.auth.sendingMagicLink : dict.auth.sendMagicLink}
             </button>
           </form>
 
           {/* Expandable / post-send verification section */}
-          <div className="rounded-xl border border-white/[0.08] bg-[#1C1916]">
+          <div className="rounded-xl border border-tavern-border bg-tavern-surface">
             <button
               type="button"
               aria-expanded={showVerifySection}
               aria-controls={verifySectionId}
               onClick={() => setShowVerifySection((prev) => !prev)}
-              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-parchment/90 transition-colors hover:text-[#F5A623]"
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-parchment/90 transition-colors hover:text-amber-lantern"
             >
-              <span>Have a 6-digit code or link from Gmail?</span>
+              <span>{dict.auth.haveCodeToggle}</span>
               <ChevronDown
                 className={`h-3.5 w-3.5 shrink-0 text-ash transition-transform ${
                   showVerifySection ? "rotate-180" : ""
@@ -645,17 +657,17 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
               <form
                 id={verifySectionId}
                 onSubmit={handleVerifyOtp}
-                className="space-y-2.5 border-t border-white/[0.07] px-3.5 py-3"
+                className="space-y-2.5 border-t border-tavern-border px-3.5 py-3"
               >
                 <p className="text-[11px] leading-relaxed text-ash">
-                  Pasting the code or link works even if Gmail opened in a separate app or browser.
+                  {dict.auth.haveCodeHint}
                 </p>
                 <div>
                   <label
                     htmlFor={otpInputId}
                     className="mb-1 block text-[11px] font-medium text-parchment/85"
                   >
-                    6-digit code or confirmation link
+                    {dict.auth.otpLabel}
                   </label>
                   <input
                     id={otpInputId}
@@ -664,16 +676,16 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
                     autoComplete="one-time-code"
                     value={otpInput}
                     onChange={(e) => setOtpInput(e.target.value)}
-                    placeholder="123456 or https://..."
+                    placeholder={dict.auth.otpPlaceholder}
                     className={inputClass}
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={isBusy || !email.trim() || !otpInput.trim()}
-                  className="w-full rounded-xl border border-[#C9A24B]/45 bg-[#241F1B] px-3.5 py-2 text-xs font-semibold text-[#F5A623] transition-colors hover:bg-[#2c251f] disabled:opacity-55"
+                  className="w-full rounded-xl border border-gold/45 bg-tavern-walnut px-3.5 py-2 text-xs font-semibold text-amber-lantern transition-colors hover:bg-tavern-walnut/80 disabled:opacity-55"
                 >
-                  {busyAction === "verify" ? "Verifying..." : "Verify & Sync"}
+                  {busyAction === "verify" ? dict.auth.verifying : dict.auth.verifyAndSync}
                 </button>
               </form>
             )}
@@ -687,8 +699,8 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
           role={feedback.ok ? "status" : "alert"}
           className={`rounded-xl px-3 py-2.5 text-xs leading-relaxed ${
             feedback.ok
-              ? "border border-[#5BB374]/30 bg-[#5BB374]/10 text-[#9ce0b0]"
-              : "border border-crimson/35 bg-crimson/10 text-[#ffb09e]"
+              ? "border border-verdant/30 bg-verdant/10 text-verdant"
+              : "border border-crimson/35 bg-crimson/10 text-crimson"
           }`}
         >
           {feedback.message}
@@ -697,12 +709,9 @@ export function AuthSyncPanel({ onAuthenticated, compact = false }: AuthSyncPane
 
       {/* Local-only notice when Supabase isn't configured */}
       {!cloudAvailable && (
-        <div className="flex items-start gap-2 rounded-xl border border-white/[0.07] bg-[#1C1916] px-3 py-2 text-[11px] text-ash">
-          <Cloud className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C9A24B]" aria-hidden="true" />
-          <p>
-            Optional: add Supabase keys in <code className="text-parchment">.env.local</code> to
-            enable cloud sync.
-          </p>
+        <div className="flex items-start gap-2 rounded-xl border border-tavern-border bg-tavern-surface px-3 py-2 text-[11px] text-ash">
+          <Cloud className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" aria-hidden="true" />
+          <p>{dict.auth.localOnlyNotice}</p>
         </div>
       )}
     </div>

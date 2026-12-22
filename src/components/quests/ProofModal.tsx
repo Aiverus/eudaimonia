@@ -14,8 +14,9 @@ import {
 } from "lucide-react";
 import {
   getBossCriteriaStatus,
+  getTierLabel,
   getWeeklyPrerequisiteStatus,
-  TIER_LABELS,
+  validateBossProof,
   validateDailyProof,
   validateWeeklyProof,
   type CharacterState,
@@ -25,6 +26,7 @@ import {
   type Skill,
 } from "@/lib/engine";
 import { useGame } from "@/components/providers/GameProvider";
+import { useLanguage } from "@/components/providers/PreferencesProvider";
 import { uploadBossProofImage } from "@/lib/storage/supabase";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
@@ -91,6 +93,7 @@ export function ProofModal({
   onSubmit,
 }: ProofModalProps) {
   const { state: ctxState, cloudEmail } = useGame();
+  const { lang, dict, interpolate } = useLanguage();
   const state = propState ?? ctxState;
 
   const [proofText, setProofText] = useState(quest.proofText ?? "");
@@ -123,7 +126,10 @@ export function ProofModal({
   const isPunishment = quest.type === "punishment";
   const usesDailyProofValidation = !isBoss && !isWeekly;
 
-  const dailyCheck = useMemo(() => validateDailyProof(proofText), [proofText]);
+  const dailyCheck = useMemo(
+    () => validateDailyProof(proofText, lang),
+    [proofText, lang]
+  );
   const trimmedProofLen = proofText.trim().length;
 
   const weeklyPrereq = useMemo(() => {
@@ -133,13 +139,18 @@ export function ProofModal({
 
   const bossStatus = useMemo(() => {
     if (!isBoss || !state) return null;
-    return getBossCriteriaStatus(state, quest, {
-      proofText,
-      proofUrl: proofUrl.trim() || undefined,
-      proofOutcomeMetric,
-      proofReflection,
-      proofImageDataUrl,
-    });
+    return getBossCriteriaStatus(
+      state,
+      quest,
+      {
+        proofText,
+        proofUrl: proofUrl.trim() || undefined,
+        proofOutcomeMetric,
+        proofReflection,
+        proofImageDataUrl,
+      },
+      lang
+    );
   }, [
     isBoss,
     state,
@@ -149,6 +160,7 @@ export function ProofModal({
     proofOutcomeMetric,
     proofReflection,
     proofImageDataUrl,
+    lang,
   ]);
 
   const bossTier: MilestoneTier = (quest.tier ??
@@ -159,13 +171,13 @@ export function ProofModal({
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      setError("Please select a valid image file (JPEG, PNG, WebP, or GIF).");
+      setError(dict.proof.errInvalidImageType);
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
     if (file.size > MAX_IMAGE_BYTES) {
-      setError("Please keep proof images under 2 MB.");
+      setError(dict.proof.errImageTooLarge);
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
@@ -177,7 +189,7 @@ export function ProofModal({
       if (cloudEmail) {
         const res = await uploadBossProofImage(file);
         if (!res.ok) {
-          setError(res.error || "Failed to upload proof image.");
+          setError(res.error || dict.proof.errUploadFailed);
           if (fileInputRef.current) fileInputRef.current.value = "";
           return;
         }
@@ -197,7 +209,11 @@ export function ProofModal({
       }
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not process the selected proof image."
+        lang === "vi"
+          ? dict.proof.errProcessImage
+          : err instanceof Error
+          ? err.message
+          : dict.proof.errProcessImage
       );
       if (fileInputRef.current) fileInputRef.current.value = "";
     } finally {
@@ -221,7 +237,7 @@ export function ProofModal({
 
     const cleanedUrl = proofUrl.trim();
     if (cleanedUrl && !/^https?:\/\//i.test(cleanedUrl)) {
-      setError("Deliverable link must start with https:// or http://");
+      setError(dict.proof.errInvalidUrl);
       return;
     }
 
@@ -235,27 +251,34 @@ export function ProofModal({
     };
 
     if (usesDailyProofValidation) {
-      const check = validateDailyProof(proofText);
+      const check = validateDailyProof(proofText, lang);
       if (!check.valid) {
-        setError(check.error || "Write at least 15 non-filler characters of concrete proof.");
+        setError(check.error || dict.proof.errDailyMin);
         return;
       }
     } else if (isWeekly && state) {
-      const check = validateWeeklyProof(state, quest, payload);
+      const check = validateWeeklyProof(state, quest, payload, lang);
       if (!check.valid) {
-        setError(check.error || "Please complete all Weekly Challenge proof fields.");
+        setError(check.error || dict.proof.errWeeklyFields);
         return;
       }
-    } else if (isBoss && bossStatus && !bossStatus.allMet) {
-      setError(
-        `Meet all ${bossStatus.totalCount} milestone criteria (${bossStatus.metCount}/${bossStatus.totalCount} currently met) to claim this Chapter Milestone.`
-      );
-      return;
+    } else if (isBoss && state) {
+      const check = validateBossProof(state, quest, payload, lang);
+      if (!check.valid) {
+        setError(
+          check.error ||
+            interpolate(dict.proof.errBossCriteria, {
+              total: check.status.totalCount,
+              met: check.status.metCount,
+            })
+        );
+        return;
+      }
     }
 
     const res = onSubmit(payload);
     if (!res.ok) {
-      setError(res.error || "Please add concrete proof of what you completed.");
+      setError(res.error || dict.proof.errGenericSubmit);
       return;
     }
     onClose();
@@ -294,24 +317,27 @@ export function ProofModal({
             <div className="flex flex-wrap items-center gap-2">
               <p className="inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-amber-lantern">
                 {isPunishment ? (
-                  "Missed-Day Recovery Step"
+                  dict.proof.tagRecovery
                 ) : isBoss ? (
                   <>
                     <Crown className="h-3 w-3" />
-                    90-Day Chapter Milestone
+                    {dict.proof.tagBoss}
                   </>
                 ) : isWeekly ? (
                   <>
                     <Sparkles className="h-3 w-3" />
-                    Weekly Challenge
+                    {dict.proof.tagWeekly}
                   </>
                 ) : (
-                  "Daily Quest Proof"
+                  dict.proof.tagDaily
                 )}
               </p>
               {isBoss && (
                 <span className="rounded-full border border-amber-lantern/35 bg-amber-lantern/12 px-2 py-0.5 text-[10px] font-medium text-amber-lantern">
-                  Tier {bossTier} · {TIER_LABELS[bossTier]}
+                  {interpolate(dict.common.tierBadge, {
+                    tier: bossTier,
+                    label: getTierLabel(bossTier, lang),
+                  })}
                 </span>
               )}
             </div>
@@ -320,15 +346,17 @@ export function ProofModal({
             </h2>
             <p className="mt-0.5 text-xs text-ash">
               {skill ? `${skill.name} • ` : ""}
-              <span className="font-mono-num text-amber-lantern">+{quest.xpReward} XP</span>
-              {quest.servesGoal ? ` • Serves: ${quest.servesGoal}` : ""}
+              <span className="font-mono-num text-amber-lantern">
+                {interpolate(dict.common.xpAmount, { xp: quest.xpReward })}
+              </span>
+              {quest.servesGoal ? ` • ${dict.tavern.servesPrefix} ${quest.servesGoal}` : ""}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close proof modal"
-            className="rounded-lg p-1 text-ash hover:bg-white/5 hover:text-parchment"
+            aria-label={dict.proof.closeAria}
+            className="rounded-lg p-1 text-ash hover:bg-tavern-walnut hover:text-parchment"
           >
             <X className="h-4 w-4" />
           </button>
@@ -339,21 +367,26 @@ export function ProofModal({
         <form onSubmit={handleConfirm} className="space-y-4">
           {/* 90-DAY CHAPTER BOSS: Live Multi-Criteria Checklist + Progress Bar */}
           {isBoss && bossStatus && (
-            <div className="rounded-xl border border-amber-lantern/25 bg-[#120f0d] p-3.5">
+            <div className="rounded-xl border border-amber-lantern/25 bg-tavern-bg p-3.5">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-parchment">Deliverable Checklist</span>
+                <span className="font-medium text-parchment">
+                  {dict.proof.deliverableChecklist}
+                </span>
                 <span
                   className={`font-mono-num font-semibold ${
                     bossStatus.allMet ? "text-verdant" : "text-amber-lantern"
                   }`}
                 >
-                  {bossStatus.metCount} / {bossStatus.totalCount} criteria met
+                  {interpolate(dict.proof.criteriaMet, {
+                    met: bossStatus.metCount,
+                    total: bossStatus.totalCount,
+                  })}
                 </span>
               </div>
 
               <div
                 role="progressbar"
-                aria-label="Chapter milestone criteria progress"
+                aria-label={dict.proof.criteriaProgressAria}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={bossProgressPercent}
@@ -389,21 +422,25 @@ export function ProofModal({
 
           {/* WEEKLY STRETCH: Prerequisite Status Banner + Optional Override */}
           {isWeekly && weeklyPrereq && (
-            <div className="rounded-xl border border-white/[0.08] bg-[#120f0d] p-3.5">
+            <div className="rounded-xl border border-tavern-border bg-tavern-bg p-3.5">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-parchment">Weekly Prerequisite</span>
+                <span className="font-medium text-parchment">
+                  {dict.proof.weeklyPrerequisite}
+                </span>
                 <span
                   className={`font-mono-num font-medium ${
                     weeklyPrereq.met ? "text-verdant" : "text-amber-lantern"
                   }`}
                 >
-                  {weeklyPrereq.completedCount}/{weeklyPrereq.requiredCount} related dailies
-                  logged this week
+                  {interpolate(dict.proof.weeklyPrereqCount, {
+                    done: weeklyPrereq.completedCount,
+                    required: weeklyPrereq.requiredCount,
+                  })}
                 </span>
               </div>
               <div
                 role="progressbar"
-                aria-label="Weekly prerequisite progress"
+                aria-label={dict.proof.weeklyPrereqProgressAria}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={weeklyPrereqPercent}
@@ -419,8 +456,7 @@ export function ProofModal({
               {!weeklyPrereq.met && (
                 <div className="mt-3">
                   <label className="mb-1 block text-[11px] font-medium text-amber-lantern/90">
-                    Override justification (optional if you prefer to log more dailies first, min
-                    15 chars to claim now)
+                    {dict.proof.overrideLabel}
                   </label>
                   <input
                     type="text"
@@ -429,8 +465,8 @@ export function ProofModal({
                       setProofPrerequisiteOverride(e.target.value);
                       setError(null);
                     }}
-                    placeholder="e.g., Completed 4 deep sessions offline during travel week"
-                    className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                    placeholder={dict.proof.overridePlaceholder}
+                    className="w-full rounded-xl border border-tavern-border bg-tavern-bg px-3 py-2 text-xs text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
                   />
                 </div>
               )}
@@ -442,10 +478,10 @@ export function ProofModal({
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label className="text-xs font-medium text-parchment/90">
-                  Measurable Outcome / Number <span className="text-amber-lantern">*</span>
+                  {dict.proof.weeklyMetricLabel} <span className="text-amber-lantern">*</span>
                 </label>
                 <span className="font-mono-num text-[11px] text-ash">
-                  Include a number or 15+ chars
+                  {dict.proof.weeklyMetricHint}
                 </span>
               </div>
               <input
@@ -456,8 +492,8 @@ export function ProofModal({
                   setProofOutcomeMetric(e.target.value);
                   setError(null);
                 }}
-                placeholder="e.g., Shipped v1 PR with 6 passing tests and 3 user replies"
-                className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                placeholder={dict.proof.weeklyMetricPlaceholder}
+                className="w-full rounded-xl border border-tavern-border bg-tavern-bg px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
               />
             </div>
           )}
@@ -467,14 +503,16 @@ export function ProofModal({
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label className="text-xs font-medium text-parchment/90">
-                  Key Metric / Real-World Impact <span className="text-amber-lantern">*</span>
+                  {dict.proof.bossMetricLabel} <span className="text-amber-lantern">*</span>
                 </label>
                 <span
                   className={`font-mono-num text-[11px] ${
                     proofOutcomeMetric.trim().length >= 10 ? "text-verdant" : "text-ash"
                   }`}
                 >
-                  {proofOutcomeMetric.trim().length}/10 min
+                  {interpolate(dict.proof.bossMetricMin, {
+                    current: proofOutcomeMetric.trim().length,
+                  })}
                 </span>
               </div>
               <input
@@ -484,8 +522,8 @@ export function ProofModal({
                   setProofOutcomeMetric(e.target.value);
                   setError(null);
                 }}
-                placeholder="e.g., 25 active testers onboarded, 0 critical bugs, 10km in 52m"
-                className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                placeholder={dict.proof.bossMetricPlaceholder}
+                className="w-full rounded-xl border border-tavern-border bg-tavern-bg px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
               />
             </div>
           )}
@@ -495,12 +533,12 @@ export function ProofModal({
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <label className="text-xs font-medium text-parchment/90">
                 {isBoss
-                  ? "Tangible Artifact Description (or provide live URL below)"
+                  ? dict.proof.bossArtifactLabel
                   : isWeekly
-                  ? "Proof Summary (min 15 chars)"
+                  ? dict.proof.weeklySummaryLabel
                   : isPunishment
-                  ? "Recovery Step Proof: what did you complete?"
-                  : "Concrete Proof: what did you actually do?"}
+                  ? dict.proof.recoveryProofLabel
+                  : dict.proof.dailyProofLabel}
               </label>
               <span
                 className={`font-mono-num text-[11px] ${
@@ -514,14 +552,14 @@ export function ProofModal({
                 }`}
               >
                 {isBoss
-                  ? `${trimmedProofLen}/30 chars`
-                  : `${trimmedProofLen}/15 chars min`}
+                  ? interpolate(dict.proof.bossCharsCount, { current: trimmedProofLen })
+                  : interpolate(dict.common.minChars, { current: trimmedProofLen, min: 15 })}
               </span>
             </div>
 
             {quest.promptHint && !isPunishment && (
               <p className="mb-2 text-[11px] leading-relaxed text-ash">
-                Hint: {quest.promptHint}
+                {dict.proof.hintPrefix} {quest.promptHint}
               </p>
             )}
 
@@ -535,16 +573,16 @@ export function ProofModal({
               }}
               placeholder={
                 isBoss
-                  ? "Describe the concrete deliverable you shipped and what it proved (30+ chars)..."
+                  ? dict.proof.bossArtifactPlaceholder
                   : quest.promptHint
                   ? quest.promptHint
-                  : "e.g., Built the API endpoint and completed 25m without checking my phone."
+                  : dict.proof.dailyProofPlaceholder
               }
-              className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+              className="w-full rounded-xl border border-tavern-border bg-tavern-bg px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
             />
 
             {usesDailyProofValidation && trimmedProofLen >= 15 && !dailyCheck.valid && !error && (
-              <p className="mt-1.5 text-[11px] text-[#ff9b87]">{dailyCheck.error}</p>
+              <p className="mt-1.5 text-[11px] text-crimson">{dailyCheck.error}</p>
             )}
           </div>
 
@@ -553,7 +591,7 @@ export function ProofModal({
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label className="text-xs font-medium text-parchment/90">
-                  Chapter Reflection &amp; Lessons Learned{" "}
+                  {dict.proof.bossReflectionLabel}{" "}
                   <span className="text-amber-lantern">*</span>
                 </label>
                 <span
@@ -561,7 +599,9 @@ export function ProofModal({
                     proofReflection.trim().length >= 25 ? "text-verdant" : "text-ash"
                   }`}
                 >
-                  {proofReflection.trim().length}/25 min
+                  {interpolate(dict.proof.bossReflectionMin, {
+                    current: proofReflection.trim().length,
+                  })}
                 </span>
               </div>
               <textarea
@@ -571,8 +611,8 @@ export function ProofModal({
                   setProofReflection(e.target.value);
                   setError(null);
                 }}
-                placeholder="What compounded most during this chapter, and what will you carry forward?"
-                className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                placeholder={dict.proof.bossReflectionPlaceholder}
+                className="w-full rounded-xl border border-tavern-border bg-tavern-bg px-3.5 py-2.5 text-sm text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
               />
             </div>
           )}
@@ -583,7 +623,7 @@ export function ProofModal({
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-[11px] text-ash">
                   <Link2 className="h-3.5 w-3.5" />
-                  {isBoss ? "Live https:// Link (or 30+ char artifact)" : "Link / Artifact URL (optional)"}
+                  {isBoss ? dict.proof.bossUrlLabel : dict.proof.weeklyUrlLabel}
                 </label>
                 <input
                   type="url"
@@ -593,14 +633,14 @@ export function ProofModal({
                     setError(null);
                   }}
                   placeholder="https://..."
-                  className="w-full rounded-xl border border-white/10 bg-[#110e0c] px-3 py-2 text-xs text-parchment placeholder:text-ash/50 focus:border-amber-lantern/70 focus:outline-none"
+                  className="w-full rounded-xl border border-tavern-border bg-tavern-bg px-3 py-2 text-xs text-parchment placeholder:text-ash/60 focus:border-amber-lantern/70 focus:outline-none"
                 />
               </div>
 
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-[11px] text-ash">
                   <ImagePlus className="h-3.5 w-3.5" />
-                  Photo / Screenshot (optional)
+                  {dict.proof.photoLabel}
                 </label>
                 <input
                   ref={fileInputRef}
@@ -608,7 +648,7 @@ export function ProofModal({
                   accept="image/*"
                   disabled={uploadingImage}
                   onChange={handleFileChange}
-                  className="block w-full text-xs text-ash file:mr-2 file:rounded-lg file:border file:border-white/15 file:bg-white/[0.05] file:px-2.5 py-1 file:text-xs file:text-parchment disabled:opacity-50"
+                  className="block w-full text-xs text-ash file:mr-2 file:rounded-lg file:border file:border-tavern-border file:bg-tavern-walnut file:px-2.5 py-1 file:text-xs file:text-parchment disabled:opacity-50"
                 />
               </div>
             </div>
@@ -616,23 +656,25 @@ export function ProofModal({
 
           {uploadingImage && (
             <p className="text-xs text-amber-lantern">
-              {cloudEmail ? "Uploading proof image to cloud..." : "Compressing proof image..."}
+              {cloudEmail ? dict.proof.uploadingCloud : dict.proof.compressingImage}
             </p>
           )}
 
           {proofImageDataUrl && (
-            <div className="space-y-2 overflow-clip rounded-xl border border-white/10 bg-[#110e0c] p-2.5">
+            <div className="space-y-2 overflow-clip rounded-xl border border-tavern-border bg-tavern-bg p-2.5">
               {previewSrc ? (
                 <img
                   src={previewSrc}
-                  alt="Proof preview"
+                  alt={dict.proof.proofPreviewAlt}
                   className="max-h-36 w-full rounded-lg object-cover"
                 />
               ) : (
                 <div className="flex items-center gap-2 px-1 py-1 text-xs text-parchment/90">
                   <ImagePlus className="h-3.5 w-3.5 shrink-0 text-amber-lantern" />
                   <span className="truncate">
-                    Cloud proof attached ({proofImageDataUrl.split("/").pop() ?? proofImageDataUrl})
+                    {interpolate(dict.proof.cloudProofAttached, {
+                      filename: proofImageDataUrl.split("/").pop() ?? proofImageDataUrl,
+                    })}
                   </span>
                 </div>
               )}
@@ -640,17 +682,17 @@ export function ProofModal({
                 <button
                   type="button"
                   onClick={handleRemoveImage}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-ash transition-colors hover:border-crimson/40 hover:text-[#ff9b87]"
+                  className="inline-flex items-center gap-1 rounded-lg border border-tavern-border px-2.5 py-1 text-[11px] text-ash transition-colors hover:border-crimson/40 hover:text-crimson"
                 >
                   <Trash2 className="h-3 w-3" />
-                  Remove image
+                  {dict.proof.removeImage}
                 </button>
               </div>
             </div>
           )}
 
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-crimson/40 bg-crimson/12 p-3 text-xs text-[#ff9b87]">
+            <div className="flex items-start gap-2 rounded-xl border border-crimson/40 bg-crimson/12 p-3 text-xs text-crimson">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -662,19 +704,17 @@ export function ProofModal({
               onClick={onClose}
               className="rounded-xl px-4 py-2 text-xs text-ash hover:text-parchment"
             >
-              Cancel
+              {dict.common.cancel}
             </button>
             <button
               type="submit"
               disabled={submitDisabled}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-lantern px-4 py-2 text-xs font-semibold text-[#14100b] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-lantern px-4 py-2 text-xs font-semibold text-tavern-surface transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <CheckCircle2 className="h-4 w-4" />
               {isPunishment
-                ? "Complete Step & Unlock"
-                : isBoss
-                ? `Claim +${quest.xpReward} XP`
-                : `Claim +${quest.xpReward} XP`}
+                ? dict.proof.completeAndUnlock
+                : interpolate(dict.proof.claimXp, { xp: quest.xpReward })}
             </button>
           </div>
         </form>

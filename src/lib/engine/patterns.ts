@@ -1,5 +1,6 @@
 import type { CharacterState, DailyLog } from "./types";
 import { parseDayKeyToUtcMs } from "./decay";
+import { getDictionary, interpolate, type Language } from "@/lib/i18n";
 
 export type PatternCategory = "trigger" | "consistency" | "alignment";
 export type PatternTone = "positive" | "warning" | "neutral";
@@ -30,37 +31,89 @@ export interface HabitPatternReport {
   }>;
 }
 
+type TriggerBucketId = "screens" | "fatigue" | "perfectionism" | "schedule";
+
 interface TriggerBucket {
-  id: string;
-  label: string;
+  id: TriggerBucketId;
   keywords: string[];
-  adjustment: string;
 }
 
 const TRIGGER_BUCKETS: TriggerBucket[] = [
   {
     id: "screens",
-    label: "late-night scrolling & screens",
-    keywords: ["scroll", "phone", "youtube", "tiktok", "gaming", "game", "screen", "feed", "distract", "social"],
-    adjustment: "Park your phone in another room for the first 45 minutes of your core quest tomorrow.",
+    keywords: [
+      "scroll",
+      "phone",
+      "youtube",
+      "tiktok",
+      "gaming",
+      "game",
+      "screen",
+      "feed",
+      "distract",
+      "social",
+      "lướt",
+      "điện thoại",
+      "mạng xã hội",
+      "màn hình",
+      "phân tâm",
+    ],
   },
   {
     id: "fatigue",
-    label: "low energy & late sleep",
-    keywords: ["tired", "sleep", "fatigue", "exhausted", "late", "burnout", "energy"],
-    adjustment: "Front-load your hardest quest earlier in the day before evening fatigue sets in.",
+    keywords: [
+      "tired",
+      "sleep",
+      "fatigue",
+      "exhausted",
+      "late",
+      "burnout",
+      "energy",
+      "mệt",
+      "buồn ngủ",
+      "thức khuya",
+      "ngủ muộn",
+      "kiệt sức",
+      "thiếu ngủ",
+    ],
   },
   {
     id: "perfectionism",
-    label: "overthinking & perfectionism",
-    keywords: ["perfect", "procrastin", "overthink", "overwhelm", "stuck", "avoid", "resistance"],
-    adjustment: "Shrink tomorrow's starting barrier: commit to just 10 imperfect minutes to break inertia.",
+    keywords: [
+      "perfect",
+      "procrastin",
+      "overthink",
+      "overwhelm",
+      "stuck",
+      "avoid",
+      "resistance",
+      "trì hoãn",
+      "cầu toàn",
+      "suy nghĩ quá nhiều",
+      "quá tải",
+      "chần chừ",
+      "ngại bắt đầu",
+    ],
   },
   {
     id: "schedule",
-    label: "packed schedule & exams",
-    keywords: ["exam", "midterm", "class", "lecture", "dinner", "roommate", "busy", "meeting", "deadline"],
-    adjustment: "Schedule a protected 30-minute morning block tomorrow — or use a Planned Rest Day in advance for exam days.",
+    keywords: [
+      "exam",
+      "midterm",
+      "class",
+      "lecture",
+      "dinner",
+      "roommate",
+      "busy",
+      "meeting",
+      "deadline",
+      "kỳ thi",
+      "kiểm tra",
+      "bận",
+      "họp",
+      "lịch dày",
+      "tăng ca",
+    ],
   },
 ];
 
@@ -73,8 +126,9 @@ function isConsistentDay(log: DailyLog): boolean {
 }
 
 function matchesKeyword(text: string, keyword: string): boolean {
-  // Word-start match so stems like "scroll" hit "scrolling" but "late" doesn't hit "chocolate".
-  return new RegExp(`\\b${keyword}`, "i").test(text);
+  // Unicode-safe word-start match so stems like "scroll" hit "scrolling" and Vietnamese words match cleanly.
+  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}`, "iu").test(text);
 }
 
 /**
@@ -82,7 +136,11 @@ function matchesKeyword(text: string, keyword: string): boolean {
  * Surfaces obstacle triggers, day-of-week trends, 5-year vision alignment,
  * and one concrete adjustment for tomorrow.
  */
-export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport {
+export function analyzeHabitPatterns(
+  state: CharacterState,
+  lang: Language = "en"
+): HabitPatternReport {
+  const dict = getDictionary(lang).engine.patterns;
   const logs = [...state.dailyLogs].sort((a, b) => a.dayKey.localeCompare(b.dayKey));
   const logsAnalyzed = logs.length;
 
@@ -155,7 +213,12 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
   const frictionLogs = logs.filter((l) => {
     const trimmed = l.obstacleNote?.trim() ?? "";
     const lower = trimmed.toLowerCase();
-    return trimmed.length > 4 && lower !== "none" && lower !== "none noted.";
+    return (
+      trimmed.length > 4 &&
+      lower !== "none" &&
+      lower !== "none noted." &&
+      lower !== "không ghi nhận."
+    );
   });
 
   if (frictionLogs.length > 0) {
@@ -174,27 +237,40 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
           (l.status === "partial" || l.status === "missed") &&
           top.bucket.keywords.some((kw) => matchesKeyword(l.obstacleNote, kw))
       ).length;
+      const triggerCopy = dict.triggers[top.bucket.id];
 
       insights.push({
         id: "pat_trigger",
         category: "trigger",
-        label: "Obstacle Pattern",
-        headline: `Your #1 friction trigger is ${top.bucket.label}`,
+        label: dict.triggerLabel,
+        headline: interpolate(dict.triggerTopHeadline, { label: triggerCopy.label }),
         evidence:
           missedWithTrigger > 0
-            ? `Mentioned in ${top.count} of ${frictionLogs.length} evening reflections, including ${missedWithTrigger} missed/partial day${missedWithTrigger === 1 ? "" : "s"}.`
-            : `Appeared in ${top.count} of your last ${frictionLogs.length} reflections — catching it early keeps your streak intact.`,
-        adjustment: top.bucket.adjustment,
+            ? interpolate(dict.triggerTopEvidenceMissed, {
+                count: top.count,
+                total: frictionLogs.length,
+                missed: missedWithTrigger,
+                dayWord: missedWithTrigger === 1 ? dict.daySingular : dict.dayPlural,
+              })
+            : interpolate(dict.triggerTopEvidenceClean, {
+                count: top.count,
+                total: frictionLogs.length,
+              }),
+        adjustment: triggerCopy.adjustment,
         tone: missedWithTrigger > 0 ? "warning" : "neutral",
       });
     } else {
       insights.push({
         id: "pat_trigger_general",
         category: "trigger",
-        label: "Obstacle Pattern",
-        headline: "Friction is varied — no single trap dominates yet",
-        evidence: `Reviewed ${frictionLogs.length} evening reflection${frictionLogs.length === 1 ? "" : "s"}. Keep logging exact obstacles to reveal hidden triggers.`,
-        adjustment: "Keep your evening check-in specific (mention the exact time and distraction).",
+        label: dict.triggerLabel,
+        headline: dict.triggerVariedHeadline,
+        evidence: interpolate(dict.triggerVariedEvidence, {
+          count: frictionLogs.length,
+          reflectionWord:
+            frictionLogs.length === 1 ? dict.reflectionSingular : dict.reflectionPlural,
+        }),
+        adjustment: dict.triggerVariedAdjustment,
         tone: "neutral",
       });
     }
@@ -202,11 +278,10 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
     insights.push({
       id: "pat_trigger_empty",
       category: "trigger",
-      label: "Obstacle Pattern",
-      headline: "Log 2–3 evening check-ins to unlock trigger detection",
-      evidence:
-        "Once you log what gets in your way each night, Eudaimonia automatically surfaces recurring derailers.",
-      adjustment: "Complete tonight's 60-second evening check-in with one honest obstacle.",
+      label: dict.triggerLabel,
+      headline: dict.triggerEmptyHeadline,
+      evidence: dict.triggerEmptyEvidence,
+      adjustment: dict.triggerEmptyAdjustment,
       tone: "neutral",
     });
   }
@@ -218,20 +293,26 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
       insights.push({
         id: "pat_consistency_weekend",
         category: "consistency",
-        label: "Consistency Trend",
-        headline: `Strong weekdays (${weekdayConsistencyPct}%), softer weekends (${weekendConsistencyPct}%)`,
-        evidence: `You reliably hit your quests Mon–Fri, but unstructured weekends account for most broken streaks.`,
-        adjustment: "Anchor your shortest daily quest right after waking up on Saturday and Sunday.",
+        label: dict.consistencyLabel,
+        headline: interpolate(dict.consistencyWeekendHeadline, {
+          weekdayPct: weekdayConsistencyPct,
+          weekendPct: weekendConsistencyPct,
+        }),
+        evidence: dict.consistencyWeekendEvidence,
+        adjustment: dict.consistencyWeekendAdjustment,
         tone: "warning",
       });
     } else if (weekdayLogs.length > 0 && weekendLogs.length > 0 && gap <= -20) {
       insights.push({
         id: "pat_consistency_weekday",
         category: "consistency",
-        label: "Consistency Trend",
-        headline: `High weekend focus (${weekendConsistencyPct}%), weekday crunch (${weekdayConsistencyPct}%)`,
-        evidence: `Classes or workdays are squeezing out your daily reps compared to weekends.`,
-        adjustment: "Shift 1 daily quest to a 25-minute morning block before lectures or work start.",
+        label: dict.consistencyLabel,
+        headline: interpolate(dict.consistencyWeekdayHeadline, {
+          weekendPct: weekendConsistencyPct,
+          weekdayPct: weekdayConsistencyPct,
+        }),
+        evidence: dict.consistencyWeekdayEvidence,
+        adjustment: dict.consistencyWeekdayAdjustment,
         tone: "warning",
       });
     } else {
@@ -241,16 +322,20 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
       insights.push({
         id: "pat_consistency_steady",
         category: "consistency",
-        label: "Consistency Trend",
+        label: dict.consistencyLabel,
         headline:
           overallPct >= 80
-            ? `Steady rhythm across the week (${overallPct}% consistent)`
-            : `Building baseline consistency (${overallPct}% disciplined days)`,
-        evidence: `Average self-rated discipline is ${avgDisciplineRating}/5 across ${logsAnalyzed} logged days (best streak: ${state.bestStreak}d).`,
+            ? interpolate(dict.consistencySteadyHighHeadline, { overallPct })
+            : interpolate(dict.consistencySteadyBaseHeadline, { overallPct }),
+        evidence: interpolate(dict.consistencySteadyEvidence, {
+          avg: avgDisciplineRating,
+          logs: logsAnalyzed,
+          bestStreak: state.bestStreak,
+        }),
         adjustment:
           overallPct >= 80
-            ? "Your daily rhythm is solid — make steady progress toward your active 90-day Chapter Milestone this week."
-            : "Focus on completing your single highest-leverage quest before noon tomorrow.",
+            ? dict.consistencySteadyHighAdjustment
+            : dict.consistencySteadyBaseAdjustment,
         tone: overallPct >= 80 ? "positive" : "neutral",
       });
     }
@@ -258,10 +343,13 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
     insights.push({
       id: "pat_consistency_early",
       category: "consistency",
-      label: "Consistency Trend",
-      headline: "Your weekly rhythm is calibrating",
-      evidence: `${logsAnalyzed} day${logsAnalyzed === 1 ? "" : "s"} logged so far. After 3 days, weekday vs. weekend trends will appear here.`,
-      adjustment: "Protect your first 3-day streak — consistency beats intensity early on.",
+      label: dict.consistencyLabel,
+      headline: dict.consistencyEarlyHeadline,
+      evidence: interpolate(dict.consistencyEarlyEvidence, {
+        logs: logsAnalyzed,
+        dayWord: logsAnalyzed === 1 ? dict.daySingular : dict.dayPlural,
+      }),
+      adjustment: dict.consistencyEarlyAdjustment,
       tone: "neutral",
     });
   }
@@ -276,20 +364,33 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
       insights.push({
         id: "pat_alignment_skew",
         category: "alignment",
-        label: "5-Year Vision Alignment",
-        headline: `Drifting heavy on ${topSkill.skillName} (${topSkill.sharePct}% of XP)`,
-        evidence: `${laggingSkill.skillName} accounts for only ${laggingSkill.sharePct}% of your effort — leaving a blind spot in your 5-year vision.`,
-        adjustment: `Prioritize ${laggingSkill.skillName} first tomorrow so your 5-year build stays balanced.`,
+        label: dict.alignmentLabel,
+        headline: interpolate(dict.alignmentSkewHeadline, {
+          topSkill: topSkill.skillName,
+          topPct: topSkill.sharePct,
+        }),
+        evidence: interpolate(dict.alignmentSkewEvidence, {
+          laggingSkill: laggingSkill.skillName,
+          laggingPct: laggingSkill.sharePct,
+        }),
+        adjustment: interpolate(dict.alignmentSkewAdjustment, {
+          laggingSkill: laggingSkill.skillName,
+        }),
         tone: "warning",
       });
     } else {
       insights.push({
         id: "pat_alignment_balanced",
         category: "alignment",
-        label: "5-Year Vision Alignment",
-        headline: `Well-aligned with your 5-year vision (${visionAlignmentScore}% score)`,
-        evidence: `Effort is distributed cleanly across ${topSkill.skillName} (${topSkill.sharePct}%) and your other core pillars.`,
-        adjustment: "Keep compounding daily reps — you're on track for your Chapter 1 milestone.",
+        label: dict.alignmentLabel,
+        headline: interpolate(dict.alignmentBalancedHeadline, {
+          score: visionAlignmentScore,
+        }),
+        evidence: interpolate(dict.alignmentBalancedEvidence, {
+          topSkill: topSkill.skillName,
+          topPct: topSkill.sharePct,
+        }),
+        adjustment: dict.alignmentBalancedAdjustment,
         tone: "positive",
       });
     }
@@ -297,11 +398,10 @@ export function analyzeHabitPatterns(state: CharacterState): HabitPatternReport 
     insights.push({
       id: "pat_alignment_start",
       category: "alignment",
-      label: "5-Year Vision Alignment",
-      headline: "Day 1 alignment locked to your 5-year goal",
-      evidence:
-        "Complete your first quests to measure how your daily effort maps to each pillar of your future self.",
-      adjustment: "Finish one quest today with a brief proof note to start compounding.",
+      label: dict.alignmentLabel,
+      headline: dict.alignmentStartHeadline,
+      evidence: dict.alignmentStartEvidence,
+      adjustment: dict.alignmentStartAdjustment,
       tone: "positive",
     });
   }

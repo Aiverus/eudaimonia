@@ -5,12 +5,25 @@
    ========================================================================== */
 
 :root {
-  /* Core brand palette tokens */
+  /* Core brand palette tokens (Dark Mode default) */
   --bg-hearth: #141210;
   --surface-panel: #1C1916;
   --surface-raised: #241F1B;
   --accent-amber: #F5A623;
+  --accent-amber-fill: #F5A623;
   --accent-gold: #C9A24B;
+
+  /* Semantic theme tokens (Dark Mode default) */
+  --eu-bg-base: #0f0d0b;
+  --eu-bg-surface: #181512;
+  --eu-bg-raised: #211c18;
+  --eu-border: #2e2822;
+  --eu-text-primary: #f5efe6;
+  --eu-text-muted: #9d9387;
+  --eu-accent-ember: #e07638;
+  --eu-accent-gold: #d6b26e;
+  --eu-accent-verdant: #5bb374;
+  --eu-accent-crimson: #d95b43;
 
   /* Easing curves */
   --eu-ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
@@ -21,6 +34,29 @@
   --eu-dur-card: 380ms;
   --eu-dur-horizon: 620ms;
   --eu-stagger: 65ms;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Warm Light Mode ("Morning Study / Paper Ledger") */
+  --bg-hearth: #F6F1E8;
+  --surface-panel: #FFFDF9;
+  --surface-raised: #EDE5D8;
+  --accent-amber: #B86B00;
+  --accent-amber-fill: #D4820A;
+  --accent-gold: #9A7426;
+
+  --eu-bg-base: #F6F1E8;
+  --eu-bg-surface: #FFFDF9;
+  --eu-bg-raised: #EDE5D8;
+  --eu-border: #DFD5C5;
+  --eu-text-primary: #1E1A16;
+  --eu-text-muted: #5F564C;
+  --eu-accent-ember: #C45A1A;
+  --eu-accent-gold: #9A7426;
+  --eu-accent-verdant: #2E7D4B;
+  --eu-accent-crimson: #B8422C;
 }
 
 /* --------------------------------------------------------------------------
@@ -40,6 +76,15 @@
     ellipse 68% 60% at 50% 10%,
     rgba(245, 166, 35, 0.085),
     transparent 70%
+  );
+}
+
+:root[data-theme="light"] .hearth-backdrop {
+  background: radial-gradient(
+    ellipse 68% 60% at 50% 10%,
+    rgba(212, 130, 10, 0.095),
+    rgba(237, 229, 216, 0.04) 48%,
+    transparent 72%
   );
 }
 
@@ -87,13 +132,17 @@
   background-color: rgba(245, 239, 230, 0.08);
 }
 
+:root[data-theme="light"] .eu-progress-track {
+  background-color: rgba(30, 26, 22, 0.09);
+}
+
 .eu-progress-fill {
   height: 100%;
   width: 100%;
   border-radius: 99px;
   background: var(
     --eu-progress-fill-bg,
-    linear-gradient(90deg, var(--accent-gold), var(--accent-amber))
+    linear-gradient(90deg, var(--accent-gold), var(--accent-amber-fill))
   );
   /* Track already clips rounded corners via overflow: clip; omit `round` here to stay on fast path */
   clip-path: inset(
@@ -110,12 +159,24 @@
   --eu-progress-fill-bg: linear-gradient(90deg, #3e8f58, #5bb374);
 }
 
+:root[data-theme="light"] .eu-progress-fill--verdant {
+  --eu-progress-fill-bg: linear-gradient(90deg, #25683d, #2E7D4B);
+}
+
 .eu-progress-fill--crimson {
   --eu-progress-fill-bg: linear-gradient(90deg, #b8432e, #d95b43, #e07638);
 }
 
+:root[data-theme="light"] .eu-progress-fill--crimson {
+  --eu-progress-fill-bg: linear-gradient(90deg, #993422, #B8422C, #C45A1A);
+}
+
 .eu-progress-fill--rusty {
-  --eu-progress-fill-bg: linear-gradient(90deg, #e07638, var(--accent-amber));
+  --eu-progress-fill-bg: linear-gradient(90deg, #e07638, var(--accent-amber-fill));
+}
+
+:root[data-theme="light"] .eu-progress-fill--rusty {
+  --eu-progress-fill-bg: linear-gradient(90deg, #C45A1A, var(--accent-amber-fill));
 }
 
 /* --------------------------------------------------------------------------
@@ -126,6 +187,12 @@
     position: relative;
     background-color: var(--surface-panel);
     border: 1px solid rgba(201, 162, 75, 0.14);
+  }
+
+  :root[data-theme="light"] .eu-card-elevate {
+    background-color: var(--surface-panel);
+    border: 1px solid var(--eu-border);
+    box-shadow: 0 1px 2px rgba(30, 26, 22, 0.04);
   }
 }
 
@@ -141,6 +208,11 @@
   transition: opacity var(--eu-dur-tap) var(--eu-ease-settle);
 }
 
+:root[data-theme="light"] .eu-card-elevate::after {
+  border: 1px solid rgba(154, 116, 38, 0.36);
+  background: linear-gradient(180deg, rgba(212, 130, 10, 0.045), transparent 42%);
+}
+
 .eu-card-elevate:hover::after,
 .eu-card-elevate:focus-within::after {
   opacity: 1;
@@ -150,6 +222,12 @@
 .eu-card-elevate.eu-card-active {
   background-color: var(--surface-raised);
   border-color: rgba(245, 166, 35, 0.35);
+}
+
+:root[data-theme="light"] .eu-card-active,
+:root[data-theme="light"] .eu-card-elevate.eu-card-active {
+  background-color: var(--surface-raised);
+  border-color: rgba(184, 107, 0, 0.42);
 }
 
 /* --------------------------------------------------------------------------
@@ -168,11 +246,20 @@
     transform var(--eu-dur-card) var(--eu-ease-settle);
 }
 
+:root[data-theme="light"] .is-day-closed,
+:root[data-theme="light"] .eu-card-elevate.is-day-closed,
+:root[data-theme="light"] .eu-reveal-card.is-visible.is-day-closed,
+:root[data-theme="light"] .eu-reveal-card[data-eu-visible="true"].is-day-closed {
+  opacity: 0.56;
+  background-color: var(--surface-raised);
+  background-image: none;
+}
+
 /* --------------------------------------------------------------------------
    6. Isolated Tabular Timer Readout & Steady Ember Indicator
    -------------------------------------------------------------------------- */
 .eu-timer-readout {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
   display: inline-block;
   min-width: 6.5ch;
@@ -251,6 +338,14 @@
   .eu-reveal-card.is-visible.is-day-closed,
   .eu-reveal-card[data-eu-visible="true"].is-day-closed {
     opacity: 0.42 !important;
+    transform: none !important;
+  }
+
+  :root[data-theme="light"] .is-day-closed,
+  :root[data-theme="light"] .eu-card-elevate.is-day-closed,
+  :root[data-theme="light"] .eu-reveal-card.is-visible.is-day-closed,
+  :root[data-theme="light"] .eu-reveal-card[data-eu-visible="true"].is-day-closed {
+    opacity: 0.56 !important;
     transform: none !important;
   }
 

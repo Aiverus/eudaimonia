@@ -14,6 +14,7 @@ import {
 } from "@/lib/engine";
 import type { ForgedBuild } from "@/lib/ai/schemas";
 import { generateFallbackBuild } from "@/lib/ai/fallback";
+import { getDictionary, interpolate, type Language } from "@/lib/i18n";
 
 export function buildCharacterFromForge(
   params: {
@@ -25,9 +26,12 @@ export function buildCharacterFromForge(
     forged: ForgedBuild;
     mode?: "guest" | "cloud";
     calibration?: Partial<RealityCalibration>;
+    lang?: Language;
   },
   calibrationOverride?: Partial<RealityCalibration>
 ): CharacterState {
+  const lang: Language = params.lang ?? "en";
+  const dict = getDictionary(lang).engine;
   const nowIso = new Date().toISOString();
   const todayKey = getLocalDateKey();
 
@@ -88,8 +92,11 @@ export function buildCharacterFromForge(
   };
 
   const chapter1Goal = chapters[0]
-    ? `Chapter ${chapters[0].index}: ${chapters[0].bossTitle}`
-    : "Chapter 1: Foundation Milestone";
+    ? interpolate(dict.questContext.servesChapterWithBoss, {
+        index: chapters[0].index,
+        bossTitle: chapters[0].bossTitle,
+      })
+    : dict.bootstrap.chapter1FallbackGoal;
 
   const weeklyQuest: Quest = {
     id: `q_week_${todayKey}`,
@@ -105,8 +112,7 @@ export function buildCharacterFromForge(
     tier: 2,
     estimatedMinutes: 60,
     servesGoal: chapter1Goal,
-    promptHint:
-      "Log your measurable outcome (count, duration, or shipped deliverable) and brief summary.",
+    promptHint: dict.bootstrap.weeklyPromptHint,
     createdAt: nowIso,
   };
 
@@ -123,9 +129,11 @@ export function buildCharacterFromForge(
     chapterIndex: ch.index,
     tier: Math.min(4, Math.max(1, ch.index)) as MilestoneTier,
     estimatedMinutes: 90,
-    servesGoal: `Chapter ${ch.index}: ${ch.bossTitle}`,
-    promptHint:
-      "Provide a live URL or tangible artifact (30+ chars), measurable impact metric, and reflection (25+ chars).",
+    servesGoal: interpolate(dict.questContext.servesChapterWithBoss, {
+      index: ch.index,
+      bossTitle: ch.bossTitle,
+    }),
+    promptHint: dict.bootstrap.bossPromptHint,
     proofCriteriaTotal: 4,
     createdAt: nowIso,
   }));
@@ -173,15 +181,19 @@ export function buildCharacterFromForge(
         type: "chapter_unlocked",
         dayKey: todayKey,
         timestamp: nowIso,
-        title: `Started Journey: ${params.forged.archetypeClass}`,
-        detail: `Chapter 1 "${chapters[0]?.title ?? "Getting Started"}" unlocked. Day 1 baseline saved.`,
+        title: interpolate(dict.bootstrap.birthTitle, {
+          archetype: params.forged.archetypeClass,
+        }),
+        detail: interpolate(dict.bootstrap.birthDetail, {
+          chapterTitle: chapters[0]?.title ?? dict.bootstrap.birthChapterFallback,
+        }),
       },
     ],
     day1Snapshot,
   };
 
   // Seed initial Day 1 rotated daily quests with servesGoal, mechanic, tier, estimatedMinutes, promptHint
-  const spawned = spawnDailyQuestsForDay(draftState, todayKey, nowIso);
+  const spawned = spawnDailyQuestsForDay(draftState, todayKey, nowIso, lang);
 
   return {
     ...draftState,
@@ -194,7 +206,7 @@ export function buildCharacterFromForge(
  * Generates a realistic 14-day veteran sample profile so testers can immediately inspect
  * a populated Growth Log, Then-vs-Now Radar, Heatmap, Reality Calibration, and active Tavern loop.
  */
-export function buildSampleVeteranCharacter(): CharacterState {
+export function buildSampleVeteranCharacter(lang: Language = "en"): CharacterState {
   const vision =
     "In 5 years I want to be a sharp systems software engineer shipping my own tools, strong enough to run a half-marathon, and fearless sharing my work publicly.";
   const baseline =
@@ -231,6 +243,7 @@ export function buildSampleVeteranCharacter(): CharacterState {
     },
     forged,
     mode: "guest",
+    lang,
   });
 
   const today = getLocalDateKey();
@@ -490,7 +503,7 @@ export function buildSampleVeteranCharacter(): CharacterState {
   // Seed 5 days of rotated historical daily quests + recentQuestIds so adaptive pacing,
   // weekly prerequisites, and anti-repetition rotation work immediately on Today's quests.
   const nonDailyQuests = base.quests.filter((q) => q.type !== "daily");
-  const servesGoal = buildServesGoalLabel(base);
+  const servesGoal = buildServesGoalLabel(base, lang);
   const rustySkillId = base.skills[2]?.id;
 
   let working: CharacterState = {
@@ -503,7 +516,7 @@ export function buildSampleVeteranCharacter(): CharacterState {
   for (let offset = -5; offset <= -1; offset += 1) {
     const dk = addDaysToDayKey(today, offset);
     const ts = `${dk}T19:30:00.000Z`;
-    const spawnedDay = spawnDailyQuestsForDay(working, dk, ts);
+    const spawnedDay = spawnDailyQuestsForDay(working, dk, ts, lang);
     const finalizedDay = spawnedDay.quests.map((q) => {
       // Keep the rusty skill unpracticed on the last 2 days to match its lastPracticedDate
       const isMissedRusty = offset >= -2 && q.skillId === rustySkillId;
@@ -526,7 +539,7 @@ export function buildSampleVeteranCharacter(): CharacterState {
   }
 
   // Spawn fresh, varied, non-repeating rotated daily quests for today (open, pending)
-  const spawnedToday = spawnDailyQuestsForDay(working, today, new Date().toISOString());
+  const spawnedToday = spawnDailyQuestsForDay(working, today, new Date().toISOString(), lang);
 
   return {
     ...working,

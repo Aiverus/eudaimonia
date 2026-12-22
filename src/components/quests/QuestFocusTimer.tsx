@@ -13,6 +13,7 @@ import {
   PRESET_MINUTES,
   type TimerEntry,
 } from "@/lib/timer/focusTimer";
+import { useLanguage } from "@/components/providers/PreferencesProvider";
 
 interface QuestFocusTimerProps {
   quest: Quest;
@@ -48,6 +49,10 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
   onBeforeStatusChange,
   onActiveQuestChange,
 }: QuestFocusTimerProps) {
+  const { lang, dict, interpolate } = useLanguage();
+  const langRef = useRef(lang);
+  langRef.current = lang;
+
   const defaultMinutes = useMemo(() => {
     const explicit = estimatedMinutes ?? quest.estimatedMinutes;
     if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) {
@@ -145,7 +150,7 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
         setNowMs(currentNow);
         onBeforeStatusChangeRef.current?.(quest.id, false, getSourceCardEl());
         focusTimerStore.markFinished(quest.id);
-        notifyTimerFinished(quest.title);
+        notifyTimerFinished(quest.title, langRef.current);
         onTimerComplete(quest);
         return;
       }
@@ -297,7 +302,9 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
           <div
             ref={popoverRef}
             role="menu"
-            aria-label={`Select focus duration for ${quest.title}`}
+            aria-label={interpolate(dict.tavern.timer.selectDurationAria, {
+              title: quest.title,
+            })}
             onClick={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             style={{
@@ -306,7 +313,7 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
               right: popoverCoords.right,
               transform: popoverCoords.openAbove ? "translateY(-100%)" : undefined,
             }}
-            className="z-50 inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#1b1713] p-1 shadow-[0_10px_28px_rgba(0,0,0,0.55)]"
+            className="z-50 inline-flex items-center gap-1 rounded-xl border border-tavern-border bg-tavern-surface p-1 shadow-lg"
           >
             {PRESET_MINUTES.map((mins) => {
               const selected = displayMinutes === mins;
@@ -320,10 +327,10 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
                   className={`font-mono-num tabular-nums rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
                     selected
                       ? "border border-amber-lantern/45 bg-amber-lantern/15 text-amber-lantern"
-                      : "border border-transparent text-ash hover:bg-white/[0.08] hover:text-parchment"
+                      : "border border-transparent text-ash hover:bg-tavern-walnut hover:text-parchment"
                   }`}
                 >
-                  {mins}m
+                  {interpolate(dict.common.minutesShort, { count: mins })}
                 </button>
               );
             })}
@@ -344,14 +351,21 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
             ref={pillRef}
             onClick={handleStartOrResume}
             onContextMenu={handleContextMenu}
-            title={`Start ${displayMinutes}m timer (click duration or right-click to adjust)`}
-            className="inline-flex min-w-[74px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/[0.08] bg-[#161310] px-2.5 py-1 text-[11px] font-medium text-ash transition-colors hover:border-white/20 hover:text-parchment"
+            title={interpolate(dict.tavern.timer.startTitle, {
+              minutes: displayMinutes,
+            })}
+            className="inline-flex min-w-[74px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-tavern-border bg-tavern-bg px-2.5 py-1 text-[11px] font-medium text-ash transition-colors hover:border-amber-lantern/50 hover:text-parchment"
           >
             <button
               type="button"
               onClick={handleStartOrResume}
-              title={`Start ${displayMinutes}m focus timer`}
-              aria-label={`Start ${displayMinutes}m focus timer for ${quest.title}`}
+              title={interpolate(dict.tavern.timer.startTitle, {
+                minutes: displayMinutes,
+              })}
+              aria-label={interpolate(dict.tavern.timer.startAria, {
+                minutes: displayMinutes,
+                title: quest.title,
+              })}
               className="inline-flex items-center justify-center text-ash transition-colors hover:text-amber-lantern focus:outline-none"
             >
               <Play className="h-3 w-3 shrink-0 fill-current" />
@@ -359,13 +373,16 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
             <button
               type="button"
               onClick={handleTogglePicker}
-              title="Click or right-click to change duration"
-              aria-label={`Change focus duration (${displayMinutes}m) for ${quest.title}`}
+              title={dict.tavern.timer.changeDurationTitle}
+              aria-label={interpolate(dict.tavern.timer.changeDurationAria, {
+                minutes: displayMinutes,
+                title: quest.title,
+              })}
               aria-haspopup="menu"
               aria-expanded={pickerOpen}
               className="font-mono-num tabular-nums leading-none text-ash transition-colors hover:text-parchment hover:underline hover:decoration-amber-lantern/60 hover:underline-offset-2 focus:outline-none"
             >
-              {displayMinutes}m
+              {interpolate(dict.common.minutesShort, { count: displayMinutes })}
             </button>
           </div>
         ) : (
@@ -375,7 +392,7 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
                 ? "border-amber-lantern/45 bg-amber-lantern/10"
                 : isFinished
                 ? "border-verdant/45 bg-verdant/10"
-                : "border-white/15 bg-[#161310]"
+                : "border-tavern-border bg-tavern-bg"
             }`}
           >
             {isRunning && (
@@ -401,8 +418,10 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
               <button
                 type="button"
                 onClick={handlePause}
-                title="Pause timer"
-                aria-label={`Pause timer for ${quest.title}`}
+                title={dict.tavern.timer.pauseTitle}
+                aria-label={interpolate(dict.tavern.timer.pauseAria, {
+                  title: quest.title,
+                })}
                 className="rounded-full p-1 text-amber-lantern transition-colors hover:bg-amber-lantern/15"
               >
                 <Pause className="h-3 w-3" />
@@ -411,9 +430,15 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
               <button
                 type="button"
                 onClick={handleStartOrResume}
-                title={isFinished ? "Restart timer" : "Resume timer"}
-                aria-label={`Resume timer for ${quest.title}`}
-                className="rounded-full p-1 text-parchment transition-colors hover:bg-white/10 hover:text-amber-lantern"
+                title={
+                  isFinished
+                    ? dict.tavern.timer.restartTitle
+                    : dict.tavern.timer.resumeTitle
+                }
+                aria-label={interpolate(dict.tavern.timer.resumeAria, {
+                  title: quest.title,
+                })}
+                className="rounded-full p-1 text-parchment transition-colors hover:bg-tavern-walnut hover:text-amber-lantern"
               >
                 <Play className="h-3 w-3 fill-current" />
               </button>
@@ -422,9 +447,11 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
             <button
               type="button"
               onClick={handleReset}
-              title="Reset timer"
-              aria-label={`Reset timer for ${quest.title}`}
-              className="rounded-full p-1 text-ash transition-colors hover:bg-white/10 hover:text-parchment"
+              title={dict.tavern.timer.resetTitle}
+              aria-label={interpolate(dict.tavern.timer.resetAria, {
+                title: quest.title,
+              })}
+              className="rounded-full p-1 text-ash transition-colors hover:bg-tavern-walnut hover:text-parchment"
             >
               <RotateCcw className="h-3 w-3" />
             </button>
@@ -439,7 +466,9 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
         <div className="pointer-events-none absolute inset-x-3 bottom-0">
           <div
             role="progressbar"
-            aria-label={`Focus timer progress for ${quest.title}`}
+            aria-label={interpolate(dict.tavern.timer.progressAria, {
+              title: quest.title,
+            })}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(progressRatio * 100)}
