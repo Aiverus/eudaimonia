@@ -13,6 +13,7 @@ import {
   addDaysToDayKey,
   addSideQuest,
   applyCapacityMode,
+  applySkillXp,
   buildServesGoalLabel,
   completeQuest,
   getLocalDateKey,
@@ -35,8 +36,10 @@ import {
   type RealityCalibration,
   type WorkingStyleProfile,
 } from "@/lib/engine";
+import { SHARED_QUEST_BONUS_XP } from "@/lib/shared-quests";
 import { LocalGuestAdapter } from "@/lib/storage/local-guest";
 import {
+  deleteCloudProofImage,
   fetchSupabaseAuthSettings,
   formatSupabaseAuthError,
   getSupabaseClient,
@@ -47,6 +50,11 @@ import {
   parseOtpOrMagicLinkInput,
   SupabaseCloudAdapter,
 } from "@/lib/storage/supabase";
+import {
+  deleteLocalProofBlob,
+  isCloudProofPath,
+  isIdbProofRef,
+} from "@/lib/storage/proofMedia";
 import { buildSampleVeteranCharacter } from "@/lib/storage/bootstrap";
 import { focusTimerStore } from "@/lib/timer/focusTimer";
 import { useLanguage } from "@/components/providers/PreferencesProvider";
@@ -159,6 +167,9 @@ export interface GameContextValue {
     questId: string,
     proof: QuestProofInput
   ) => { ok: boolean; error?: string; events?: LedgerEvent[] };
+  removeQuestProofImage: (
+    questId: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   rerollQuest: (questId: string) => { ok: boolean; error?: string };
   updateCalibration: (patch: Partial<RealityCalibration>) => void;
   changeCapacityMode: (mode: CapacityMode) => void;
@@ -173,6 +184,17 @@ export interface GameContextValue {
     difficulty: "easy" | "medium" | "hard";
   }) => void;
   activateInnRest: (targetDayKey: string) => { ok: boolean; error?: string };
+  claimSharedQuestAchievement: (
+    sharedQuestId: string,
+    partnerName: string,
+    bonusXp?: number
+  ) => {
+    ok: boolean;
+    alreadyClaimed?: boolean;
+    xpAwarded?: number;
+    events?: LedgerEvent[];
+    error?: string;
+  };
   settleEveningCampfire: (
     reflection: {
       winNote: string;
@@ -755,6 +777,66 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [getReconciledCurrent, saveCharacter]
   );
 
+  const removeQuestProofImage = useCallback(
+    async (questId: string): Promise<{ ok: boolean; error?: string }> => {
+      const current = stateRef.current;
+      if (!current) {
+        return { ok: false, error: "No active character." };
+      }
+      const quest = current.quests.find((q) => q.id === questId);
+      if (!quest) {
+        return { ok: false, error: "Quest not found." };
+      }
+
+      const imageRef = quest.proofImageDataUrl;
+      let nextStorageUsedBytes = current.storageUsedBytes;
+
+      if (imageRef) {
+        if (isIdbProofRef(imageRef)) {
+          await deleteLocalProofBlob(imageRef);
+        } else if (isCloudProofPath(imageRef)) {
+          const cloudRes = await deleteCloudProofImage(
+            imageRef,
+            quest.proofImageBytes
+          );
+          if (!cloudRes.ok) {
+            return {
+              ok: false,
+              error: cloudRes.error ?? "Failed to delete cloud proof image.",
+            };
+          }
+          if (typeof cloudRes.usedBytes === "number") {
+            nextStorageUsedBytes = cloudRes.usedBytes;
+          }
+        }
+      }
+
+      const latest = stateRef.current;
+      if (!latest) {
+        return { ok: true };
+      }
+
+      const next: CharacterState = {
+        ...latest,
+        ...(typeof nextStorageUsedBytes === "number"
+          ? { storageUsedBytes: nextStorageUsedBytes }
+          : {}),
+        quests: latest.quests.map((q) =>
+          q.id === questId
+            ? {
+                ...q,
+                proofImageDataUrl: undefined,
+                proofImageBytes: undefined,
+              }
+            : q
+        ),
+      };
+      saveCharacter(next);
+      return { ok: true };
+    },
+    [saveCharacter]
+  );
+
   const rerollQuest = useCallback(
     (questId: string): { ok: boolean; error?: string } => {
       const current = getReconciledCurrent();
@@ -1038,6 +1120,87 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       if (res.error) return { ok: false, error: res.error };
       saveCharacter(res.state);
       return { ok: true };
+    },
+    [getReconciledCurrent, saveCharacter]
+  );
+
+  const claimSharedQuestAchievement = useCallback(
+    (
+      sharedQuestId: string,
+      partnerName: string,
+      bonusXp: number = SHARED_QUEST_BONUS_XP
+    ): {
+      ok: boolean;
+      alreadyClaimed?: boolean;
+      xpAwarded?: number;
+      events?: LedgerEvent[];
+      error?: string;
+    } => {
+      const current = getReconciledCurrent();
+      if (!current) return { ok: false, error: "No active character." };
+
+      const cleanId = sharedQuestId.trim();
+      if (!cleanId) {
+        return { ok: false, error: "Invalid shared quest ID." };
+      }
+
+      const claimed = current.claimedSharedQuestIds ?? [];
+      if (claimed.includes(cleanId)) {
+        return { ok: true, alreadyClaimed: true, xpAwarded: 0, events: [] };
+      }
+
+      const xp = Math.max(0, Math.round(bonusXp));
+      const nowIso = new Date().toISOString();
+      const dayKey = current.currentDayKey;
+      const cleanPartner = partnerName.trim() || "your partner";
+
+      const targetSkill =
+        current.skills.find((s) => s.chapterIndex <= current.activeChapterIndex) ??
+        current.skills[0];
+
+      let updatedSkills = current.skills;
+      const levelUpEvents: LedgerEvent[] = [];
+
+      if (targetSkill && xp > 0) {
+        const applied = applySkillXp(targetSkill, xp, dayKey, nowIso);
+        updatedSkills = current.skills.map((s) =>
+          s.id === targetSkill.id ? applied.skill : s
+        );
+        for (const evt of applied.events) {
+          if (evt.type === "level_up") {
+            levelUpEvents.push(evt);
+          }
+        }
+      }
+
+      const achievementEvent: LedgerEvent = {
+        id: `evt_shared_${cleanId}_${Date.now()}`,
+        type: "shared_quest_completed",
+        dayKey,
+        timestamp: nowIso,
+        title: `Shared Quest Complete with ${cleanPartner}`,
+        detail: targetSkill
+          ? `Completed a shared accountability quest with ${cleanPartner} (+${xp} XP to ${targetSkill.name}).`
+          : `Completed a shared accountability quest with ${cleanPartner} (+${xp} XP).`,
+        ...(targetSkill ? { skillId: targetSkill.id } : {}),
+        xpDelta: xp,
+      };
+
+      const newEvents = [achievementEvent, ...levelUpEvents];
+      const next: CharacterState = {
+        ...current,
+        skills: updatedSkills,
+        claimedSharedQuestIds: [...claimed, cleanId],
+        events: [...current.events, ...newEvents],
+      };
+
+      saveCharacter(next);
+      return {
+        ok: true,
+        alreadyClaimed: false,
+        xpAwarded: xp,
+        events: newEvents,
+      };
     },
     [getReconciledCurrent, saveCharacter]
   );
@@ -1603,6 +1766,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       resetCharacter,
       swearOath,
       submitQuestProof,
+      removeQuestProofImage,
       rerollQuest,
       updateCalibration,
       changeCapacityMode,
@@ -1612,6 +1776,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       applyRecalibratedPath,
       createSideQuest,
       activateInnRest,
+      claimSharedQuestAchievement,
       settleEveningCampfire,
       sendMagicLink,
       verifyEmailOtp,
@@ -1638,6 +1803,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       resetCharacter,
       swearOath,
       submitQuestProof,
+      removeQuestProofImage,
       rerollQuest,
       updateCalibration,
       changeCapacityMode,
@@ -1647,6 +1813,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       applyRecalibratedPath,
       createSideQuest,
       activateInnRest,
+      claimSharedQuestAchievement,
       settleEveningCampfire,
       sendMagicLink,
       verifyEmailOtp,

@@ -1,22 +1,43 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
+  ArrowUpRight,
   BookOpen,
   Calendar,
   Cloud,
   Compass,
   Crown,
   ExternalLink,
+  HardDrive,
   Image as ImageIcon,
+  ImageOff,
   Layers,
+  Loader2,
   ShieldCheck,
   Sparkles,
   Target,
+  Trash2,
   TrendingUp,
+  X,
 } from "lucide-react";
 import type { Quest, QuestType, Skill } from "@/lib/engine";
+import { useGame } from "@/components/providers/GameProvider";
 import { useLanguage } from "@/components/providers/PreferencesProvider";
+import {
+  formatBytes,
+  getLocalProofObjectUrl,
+  getQuotaBytesForTier,
+  isCloudProofPath,
+  isIdbProofRef,
+} from "@/lib/storage/proofMedia";
+import {
+  fetchCloudStorageQuota,
+  getSignedProofImageUrl,
+  type CloudStorageQuota,
+} from "@/lib/storage/supabase";
 import { TavernCard } from "@/components/ui/TavernCard";
 
 export type ChronicleFilter = "all" | "daily" | "milestones" | "media";
@@ -47,14 +68,15 @@ export function isValidExternalProofUrl(raw?: string): raw is string {
 export function isRenderableImageUrl(raw?: string): raw is string {
   if (!raw) return false;
   const trimmed = raw.trim();
-  return trimmed.startsWith("data:image/") || trimmed.startsWith("https://");
+  return (
+    trimmed.startsWith("data:image/") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://")
+  );
 }
 
 export function isCloudStorageImagePath(raw?: string): boolean {
-  if (!raw) return false;
-  const trimmed = raw.trim();
-  if (!trimmed) return false;
-  return !isRenderableImageUrl(trimmed);
+  return isCloudProofPath(raw);
 }
 
 export function isShippedProofQuest(quest: Quest): boolean {
@@ -115,6 +137,224 @@ function formatCalendarDateLabel(
   }
 }
 
+interface ChronicleProofImageProps {
+  refValue: string;
+  alt: string;
+  bytes?: number;
+  isVi: boolean;
+  isConfirmingDelete: boolean;
+  isDeleting: boolean;
+  deleteError?: string | null;
+  onRequestDelete: () => void;
+  onConfirmDelete: () => void;
+  onCancelDelete: () => void;
+}
+
+const ChronicleProofImage = React.memo(function ChronicleProofImage({
+  refValue,
+  alt,
+  bytes,
+  isVi,
+  isConfirmingDelete,
+  isDeleting,
+  deleteError,
+  onRequestDelete,
+  onConfirmDelete,
+  onCancelDelete,
+}: ChronicleProofImageProps) {
+  const trimmed = refValue.trim();
+  const isIdb = isIdbProofRef(trimmed);
+  const isCloud = isCloudProofPath(trimmed);
+  const isDirect = isRenderableImageUrl(trimmed);
+
+  const [resolvedUrl, setResolvedUrl] = useState<string | null>(
+    isDirect ? trimmed : null
+  );
+  const [status, setStatus] = useState<"loading" | "ready" | "missing" | "error">(
+    isDirect ? "ready" : "loading"
+  );
+
+  useEffect(() => {
+    let active = true;
+    let createdBlobUrl: string | null = null;
+
+    if (isDirect) {
+      setResolvedUrl(trimmed);
+      setStatus("ready");
+      return;
+    }
+
+    setResolvedUrl(null);
+    setStatus("loading");
+
+    if (isIdb) {
+      void getLocalProofObjectUrl(trimmed).then((url) => {
+        if (!active) {
+          if (url && url.startsWith("blob:")) {
+            URL.revokeObjectURL(url);
+          }
+          return;
+        }
+        if (url) {
+          createdBlobUrl = url;
+          setResolvedUrl(url);
+          setStatus("ready");
+        } else {
+          setStatus("missing");
+        }
+      });
+    } else if (isCloud) {
+      void getSignedProofImageUrl(trimmed).then((url) => {
+        if (!active) return;
+        if (url) {
+          setResolvedUrl(url);
+          setStatus("ready");
+        } else {
+          setStatus("error");
+        }
+      });
+    } else {
+      setStatus("error");
+    }
+
+    return () => {
+      active = false;
+      if (createdBlobUrl && createdBlobUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(createdBlobUrl);
+      }
+    };
+  }, [trimmed, isDirect, isIdb, isCloud]);
+
+  const sourceLabel = isIdb
+    ? isVi
+      ? "Ảnh cục bộ"
+      : "Local proof"
+    : isCloud
+    ? isVi
+      ? "Ảnh đám mây"
+      : "Cloud proof"
+    : isVi
+    ? "Ảnh minh chứng"
+    : "Submitted proof";
+
+  return (
+    <div className="mt-3 overflow-hidden rounded-xl border border-tavern-border bg-tavern-bg/60">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-tavern-border/60 px-3 py-1.5 text-[11px] text-ash">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {isCloud ? (
+            <Cloud className="h-3 w-3 shrink-0 text-amber-lantern/80" />
+          ) : isIdb ? (
+            <HardDrive className="h-3 w-3 shrink-0 text-amber-lantern/80" />
+          ) : (
+            <ImageIcon className="h-3 w-3 shrink-0 text-amber-lantern/80" />
+          )}
+          <span className="truncate">{sourceLabel}</span>
+          {typeof bytes === "number" && bytes > 0 && (
+            <span className="font-mono-num rounded-full border border-tavern-border/80 bg-tavern-walnut/70 px-1.5 py-0.2 text-[10px] text-ash tabular-nums">
+              {formatBytes(bytes)}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {isConfirmingDelete ? (
+            <>
+              <span className="text-[11px] text-crimson">
+                {isVi ? "Xóa ảnh?" : "Remove?"}
+              </span>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={onConfirmDelete}
+                className="inline-flex items-center gap-1 rounded-md border border-crimson/45 bg-crimson/15 px-2 py-0.5 text-[11px] font-medium text-crimson transition-colors hover:bg-crimson/25 disabled:opacity-50"
+              >
+                {isDeleting && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                <span>{isVi ? "Xác nhận" : "Confirm"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={onCancelDelete}
+                aria-label={isVi ? "Hủy xóa ảnh" : "Cancel remove image"}
+                className="inline-flex items-center rounded-md border border-tavern-border px-1.5 py-0.5 text-[11px] text-ash transition-colors hover:text-parchment disabled:opacity-50"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onRequestDelete}
+              title={isVi ? "Xóa ảnh minh chứng" : "Remove image"}
+              aria-label={isVi ? "Xóa ảnh" : "Remove image"}
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-ash/85 transition-colors hover:bg-crimson/10 hover:text-crimson"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span className="hidden sm:inline">
+                {isVi ? "Xóa ảnh" : "Remove image"}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {deleteError && (
+        <div className="border-b border-crimson/30 bg-crimson/10 px-3 py-1.5 text-[11px] text-crimson">
+          {deleteError}
+        </div>
+      )}
+
+      <div className="p-2.5">
+        {status === "loading" && (
+          <div className="flex h-28 w-full animate-pulse items-center justify-center rounded-lg border border-tavern-border/50 bg-tavern-walnut/40 text-xs text-ash">
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-lantern/80" />
+              <span>{isVi ? "Đang tải ảnh minh chứng..." : "Loading proof image..."}</span>
+            </span>
+          </div>
+        )}
+
+        {status === "ready" && resolvedUrl && (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={resolvedUrl}
+            alt={alt}
+            loading="lazy"
+            onError={() => setStatus(isIdb ? "missing" : "error")}
+            className="max-h-64 w-auto rounded-lg object-contain"
+          />
+        )}
+
+        {status === "missing" && (
+          <div className="inline-flex items-center gap-2 rounded-full border border-tavern-border bg-tavern-walnut/70 px-3 py-1.5 text-[11px] text-ash">
+            <ImageOff className="h-3.5 w-3.5 shrink-0 text-ash/80" />
+            <span>
+              {isVi
+                ? "Ảnh cục bộ đã bị xóa khỏi bộ nhớ đệm thiết bị"
+                : "Local image cleared from device cache"}
+            </span>
+          </div>
+        )}
+
+        {status === "error" && (
+          <div className="inline-flex items-center gap-2 rounded-full border border-tavern-border bg-tavern-walnut/70 px-3 py-1.5 text-[11px] text-ash">
+            <ImageOff className="h-3.5 w-3.5 shrink-0 text-ash/80" />
+            <span>
+              {isCloud
+                ? isVi
+                  ? "Không thể tải ảnh đám mây ngay lúc này"
+                  : "Cloud image unavailable right now"
+                : isVi
+                ? "Không thể hiển thị ảnh minh chứng"
+                : "Proof image could not be loaded"}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
 interface ChronicleViewProps {
   quests: Quest[];
   skills: Skill[];
@@ -126,10 +366,72 @@ export const ChronicleView = React.memo(function ChronicleView({
   skills,
   currentDayKey,
 }: ChronicleViewProps) {
+  const { state, cloudEmail, removeQuestProofImage } = useGame();
   const { lang } = useLanguage();
   const isVi = lang === "vi";
   const [filter, setFilter] = useState<ChronicleFilter>("all");
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [quota, setQuota] = useState<CloudStorageQuota | null>(null);
+  const [loadingQuota, setLoadingQuota] = useState(false);
+  const [confirmDeleteQuestId, setConfirmDeleteQuestId] = useState<string | null>(null);
+  const [deletingQuestId, setDeletingQuestId] = useState<string | null>(null);
+  const [deleteErrorByQuest, setDeleteErrorByQuest] = useState<Record<string, string>>({});
+
+  const refreshQuota = useCallback(async () => {
+    if (!cloudEmail) {
+      setQuota(null);
+      return;
+    }
+    setLoadingQuota(true);
+    try {
+      const res = await fetchCloudStorageQuota();
+      if (res) {
+        setQuota(res);
+      }
+    } finally {
+      setLoadingQuota(false);
+    }
+  }, [cloudEmail]);
+
+  useEffect(() => {
+    if (!cloudEmail) {
+      setQuota(null);
+      return;
+    }
+    void refreshQuota();
+  }, [cloudEmail, refreshQuota]);
+
+  const handleConfirmDeleteImage = useCallback(
+    async (questId: string) => {
+      setDeletingQuestId(questId);
+      setDeleteErrorByQuest((prev) => {
+        if (!prev[questId]) return prev;
+        const next = { ...prev };
+        delete next[questId];
+        return next;
+      });
+      try {
+        const res = await removeQuestProofImage(questId);
+        if (!res.ok) {
+          setDeleteErrorByQuest((prev) => ({
+            ...prev,
+            [questId]:
+              res.error ||
+              (isVi
+                ? "Không thể xóa ảnh minh chứng. Vui lòng thử lại."
+                : "Could not remove proof image. Please try again."),
+          }));
+          return;
+        }
+        setConfirmDeleteQuestId(null);
+        if (cloudEmail) {
+          void refreshQuota();
+        }
+      } finally {
+        setDeletingQuestId(null);
+      }
+    },
+    [cloudEmail, isVi, refreshQuota, removeQuestProofImage]
+  );
 
   const copy = useMemo(
     () =>
@@ -211,6 +513,32 @@ export const ChronicleView = React.memo(function ChronicleView({
   }, [skills]);
 
   const shippedQuests = useMemo(() => getShippedProofQuests(quests), [quests]);
+  const hasGuestIdbImages = useMemo(
+    () =>
+      !cloudEmail &&
+      shippedQuests.some((q) => isIdbProofRef(q.proofImageDataUrl)),
+    [cloudEmail, shippedQuests]
+  );
+
+  const effectiveQuota: CloudStorageQuota | null = useMemo(() => {
+    if (!cloudEmail) return null;
+    if (quota) return quota;
+    const planTier = state?.planTier === "pro" ? "pro" : "free";
+    return {
+      usedBytes: Math.max(0, state?.storageUsedBytes ?? 0),
+      quotaBytes: getQuotaBytesForTier(planTier),
+      planTier,
+    };
+  }, [cloudEmail, quota, state?.planTier, state?.storageUsedBytes]);
+
+  const quotaRatio = useMemo(() => {
+    if (!effectiveQuota || effectiveQuota.quotaBytes <= 0) return 0;
+    return Math.min(1, Math.max(0, effectiveQuota.usedBytes / effectiveQuota.quotaBytes));
+  }, [effectiveQuota]);
+  const quotaPercent = Math.round(quotaRatio * 100);
+  const isFreeQuota = effectiveQuota ? effectiveQuota.planTier !== "pro" : false;
+  const isQuotaWarning = isFreeQuota && quotaRatio >= 0.8 && quotaRatio < 1;
+  const isQuotaFull = isFreeQuota && quotaRatio >= 1;
 
   const filterCounts = useMemo(() => {
     let daily = 0;
@@ -278,6 +606,126 @@ export const ChronicleView = React.memo(function ChronicleView({
 
   return (
     <div className="space-y-5">
+      {/* Cloud Storage Quota Meter (Authenticated Users) */}
+      {cloudEmail && effectiveQuota && (
+        <TavernCard
+          variant={isQuotaFull ? "crimson" : isQuotaWarning ? "amber" : "surface"}
+          className="p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Cloud
+                className={`h-4 w-4 shrink-0 ${
+                  isQuotaFull
+                    ? "text-crimson"
+                    : isQuotaWarning
+                    ? "text-amber-lantern"
+                    : "text-amber-lantern/85"
+                }`}
+              />
+              <span className="text-xs font-semibold text-parchment">
+                {isVi ? "Dung lượng ảnh đám mây" : "Cloud Proof Storage"}
+              </span>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                  effectiveQuota.planTier === "pro"
+                    ? "border-gold/40 bg-gold/12 text-gold"
+                    : "border-tavern-border bg-tavern-walnut/80 text-ash"
+                }`}
+              >
+                {effectiveQuota.planTier === "pro" ? "Pro · 500 MB" : "Free · 25 MB"}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {loadingQuota && (
+                <Loader2 className="h-3 w-3 animate-spin text-ash" />
+              )}
+              <span
+                className={`font-mono-num text-xs font-medium tabular-nums ${
+                  isQuotaFull
+                    ? "text-crimson"
+                    : isQuotaWarning
+                    ? "text-amber-lantern"
+                    : "text-parchment/90"
+                }`}
+              >
+                {isVi
+                  ? `Đã dùng ${formatBytes(effectiveQuota.usedBytes)} / ${formatBytes(
+                      effectiveQuota.quotaBytes
+                    )}`
+                  : `${formatBytes(effectiveQuota.usedBytes)} / ${formatBytes(
+                      effectiveQuota.quotaBytes
+                    )} used`}
+              </span>
+            </div>
+          </div>
+
+          <div
+            role="progressbar"
+            aria-label={
+              isVi
+                ? "Dung lượng ảnh đám mây đã sử dụng"
+                : "Cloud proof storage used"
+            }
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={quotaPercent}
+            className="eu-progress-track mt-2.5 h-1.5 w-full"
+          >
+            <div
+              className={`eu-progress-fill ${
+                isQuotaFull
+                  ? "eu-progress-fill--crimson"
+                  : isQuotaWarning
+                  ? "eu-progress-fill--rusty"
+                  : ""
+              }`.trim()}
+              style={{ "--progress-ratio": quotaRatio } as React.CSSProperties}
+            />
+          </div>
+
+          {(isQuotaWarning || isQuotaFull) && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-tavern-border/60 pt-2.5 text-[11px]">
+              <div className="flex items-center gap-1.5 text-parchment/90">
+                <AlertTriangle
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    isQuotaFull ? "text-crimson" : "text-amber-lantern"
+                  }`}
+                />
+                <span>
+                  {isVi
+                    ? "Xóa các ảnh minh chứng cũ bên dưới để giải phóng dung lượng."
+                    : "Delete older proof images below to free space."}
+                </span>
+              </div>
+              <Link
+                href="/calibration"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-lantern/45 bg-amber-lantern/15 px-2.5 py-1 text-[11px] font-semibold text-amber-lantern transition-colors hover:bg-amber-lantern/25"
+              >
+                <Crown className="h-3 w-3" />
+                <span>
+                  {isVi ? "Nâng cấp Pro (500 MB)" : "Upgrade to Pro (500 MB)"}
+                </span>
+                <ArrowUpRight className="h-3 w-3" />
+              </Link>
+            </div>
+          )}
+        </TavernCard>
+      )}
+
+      {/* Guest Mode Local Image Notice */}
+      {hasGuestIdbImages && (
+        <div className="flex items-center gap-2 rounded-xl border border-tavern-border bg-tavern-surface/80 px-3.5 py-2 text-[11px] text-ash">
+          <HardDrive className="h-3.5 w-3.5 shrink-0 text-amber-lantern/80" />
+          <span>
+            {isVi
+              ? "Ảnh minh chứng cục bộ chỉ lưu trên thiết bị này cho đến khi bạn đăng nhập đồng bộ."
+              : "Local proof images stay on this device until you sign in to sync."}
+          </span>
+        </div>
+      )}
+
       {/* Filter Pills */}
       <div
         role="group"
@@ -377,13 +825,8 @@ export const ChronicleView = React.memo(function ChronicleView({
                   {group.items.map((quest) => {
                     const skill = skillById.get(quest.skillId);
                     const hasValidUrl = isValidExternalProofUrl(quest.proofUrl);
-                    const hasRenderableImg =
-                      isRenderableImageUrl(quest.proofImageDataUrl) &&
-                      !failedImages[quest.id];
-                    const hasCloudImg =
-                      isCloudStorageImagePath(quest.proofImageDataUrl) ||
-                      (Boolean(quest.proofImageDataUrl?.trim()) &&
-                        Boolean(failedImages[quest.id]));
+                    const proofImageRef = quest.proofImageDataUrl?.trim() || "";
+                    const hasProofImage = Boolean(proofImageRef);
 
                     const cardVariant =
                       quest.type === "boss"
@@ -488,56 +931,40 @@ export const ChronicleView = React.memo(function ChronicleView({
                             </div>
                           )}
 
-                          {/* External Proof URL & Cloud Image Pill */}
-                          {(hasValidUrl || hasCloudImg) && (
+                          {/* External Proof URL */}
+                          {hasValidUrl && (
                             <div className="mt-3 flex flex-wrap items-center gap-2">
-                              {hasValidUrl && (
-                                <a
-                                  href={quest.proofUrl!.trim()}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={copy.proofLinkTitle}
-                                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-lantern/35 bg-amber-lantern/10 px-3 py-1 text-[11px] font-medium text-amber-lantern transition-colors hover:border-amber-lantern/60 hover:bg-amber-lantern/15"
-                                >
-                                  <ExternalLink className="h-3 w-3 shrink-0" />
-                                  <span className="truncate">
-                                    {formatLinkLabel(quest.proofUrl!)}
-                                  </span>
-                                </a>
-                              )}
-
-                              {hasCloudImg && (
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-tavern-border bg-tavern-walnut/80 px-3 py-1 text-[11px] text-ash">
-                                  <Cloud className="h-3 w-3 shrink-0 text-amber-lantern/80" />
-                                  <span>{copy.cloudImageSaved}</span>
+                              <a
+                                href={quest.proofUrl!.trim()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={copy.proofLinkTitle}
+                                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-lantern/35 bg-amber-lantern/10 px-3 py-1 text-[11px] font-medium text-amber-lantern transition-colors hover:border-amber-lantern/60 hover:bg-amber-lantern/15"
+                              >
+                                <ExternalLink className="h-3 w-3 shrink-0" />
+                                <span className="truncate">
+                                  {formatLinkLabel(quest.proofUrl!)}
                                 </span>
-                              )}
+                              </a>
                             </div>
                           )}
 
-                          {/* Visual Image Preview (data:image/ or https://) */}
-                          {hasRenderableImg && (
-                            <div className="mt-3 overflow-hidden rounded-xl border border-tavern-border bg-tavern-bg/60">
-                              <div className="flex items-center gap-1.5 border-b border-tavern-border/60 px-3 py-1.5 text-[11px] text-ash">
-                                <ImageIcon className="h-3 w-3 text-amber-lantern/80" />
-                                <span>{copy.imageAlt}</span>
-                              </div>
-                              <div className="p-2">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={quest.proofImageDataUrl!.trim()}
-                                  alt={`${copy.imageAlt} — ${quest.title}`}
-                                  loading="lazy"
-                                  onError={() =>
-                                    setFailedImages((prev) => ({
-                                      ...prev,
-                                      [quest.id]: true,
-                                    }))
-                                  }
-                                  className="max-h-64 w-auto rounded-lg object-contain"
-                                />
-                              </div>
-                            </div>
+                          {/* Hybrid Proof Image (IndexedDB, Cloud Signed URL, or Legacy URL) */}
+                          {hasProofImage && (
+                            <ChronicleProofImage
+                              refValue={proofImageRef}
+                              alt={`${copy.imageAlt} — ${quest.title}`}
+                              bytes={quest.proofImageBytes}
+                              isVi={isVi}
+                              isConfirmingDelete={confirmDeleteQuestId === quest.id}
+                              isDeleting={deletingQuestId === quest.id}
+                              deleteError={deleteErrorByQuest[quest.id]}
+                              onRequestDelete={() => setConfirmDeleteQuestId(quest.id)}
+                              onConfirmDelete={() => {
+                                void handleConfirmDeleteImage(quest.id);
+                              }}
+                              onCancelDelete={() => setConfirmDeleteQuestId(null)}
+                            />
                           )}
                         </TavernCard>
                       </div>

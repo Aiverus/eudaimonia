@@ -33,6 +33,7 @@ import {
 import {
   addDaysToDayKey,
   DAYS_PER_INN_REST_TOKEN,
+  estimateQuestMinutes,
   evaluateDailyFeasibility,
   getBossCriteriaStatus,
   getLocalDateKey,
@@ -45,6 +46,12 @@ import {
   type MilestoneTier,
   type Quest,
 } from "@/lib/engine";
+import {
+  fetchMySharedQuestState,
+  isQualifyingMinutes,
+  resolveSharedQuestStatus,
+  type SharedQuestState,
+} from "@/lib/shared-quests";
 import { useGame } from "@/components/providers/GameProvider";
 import { useLanguage } from "@/components/providers/PreferencesProvider";
 import { AppShell } from "@/components/layout/AppShell";
@@ -52,6 +59,11 @@ import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { ProofModal } from "@/components/quests/ProofModal";
 import { QuestFocusTimer } from "@/components/quests/QuestFocusTimer";
+import {
+  SharedQuestCard,
+  type QualifyingQuestSummary,
+} from "@/components/shared-quests/SharedQuestCard";
+import { SharedQuestReflectionModal } from "@/components/shared-quests/SharedQuestReflectionModal";
 import { useStaggerReveal } from "@/lib/motion/useStaggerReveal";
 import { captureFlipRect, playFlipFromRect } from "@/lib/motion/flip";
 
@@ -96,6 +108,7 @@ export default function TodayPage() {
 function TodayContent() {
   const {
     state,
+    cloudEmail,
     isTranslatingState,
     swearOath,
     submitQuestProof,
@@ -196,7 +209,75 @@ function TodayContent() {
   const [sideSkillId, setSideSkillId] = useState("");
   const [sideDiff, setSideDiff] = useState<"easy" | "medium" | "hard">("medium");
 
+  // Shared Quest state
+  const [sharedQuestState, setSharedQuestState] = useState<SharedQuestState | null>(null);
+  const [sharedQuestLoading, setSharedQuestLoading] = useState(false);
+  const [pendingSharedReflection, setPendingSharedReflection] =
+    useState<QualifyingQuestSummary | null>(null);
+
   const todayKey = getLocalDateKey();
+
+  useEffect(() => {
+    if (!cloudEmail) {
+      setSharedQuestState(null);
+      setSharedQuestLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSharedQuestLoading(true);
+    fetchMySharedQuestState(todayKey).then((res) => {
+      if (cancelled) return;
+      if (res.ok) {
+        setSharedQuestState(res.data);
+      }
+      setSharedQuestLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cloudEmail, todayKey]);
+
+  const handleSharedQuestStateChange = useCallback(
+    (nextState: SharedQuestState | null) => {
+      setSharedQuestState(nextState);
+    },
+    []
+  );
+
+  const handleOpenManualSharedLog = useCallback(
+    (quest: QualifyingQuestSummary) => {
+      setPendingSharedReflection(quest);
+    },
+    []
+  );
+
+  const qualifyingQuestToday = useMemo<QualifyingQuestSummary | null>(() => {
+    if (!state || !sharedQuestState?.quest || sharedQuestState.my_completed_today) {
+      return null;
+    }
+    const effectiveStatus = resolveSharedQuestStatus(
+      sharedQuestState.quest.status,
+      sharedQuestState.mutual_days,
+      sharedQuestState.quest.target_days,
+      sharedQuestState.quest.end_date,
+      todayKey
+    );
+    if (effectiveStatus !== "active") return null;
+
+    const minMinutes = sharedQuestState.quest.min_minutes;
+    for (const q of state.quests) {
+      if (q.status !== "completed" || q.type === "punishment") continue;
+      const completedOnToday =
+        q.dueDate === todayKey ||
+        (q.completedAt ? getLocalDateKey(new Date(q.completedAt)) === todayKey : false);
+      if (!completedOnToday) continue;
+      const mins = estimateQuestMinutes(q);
+      if (isQualifyingMinutes(mins, minMinutes)) {
+        return { title: q.title, minutes: mins };
+      }
+    }
+    return null;
+  }, [state, sharedQuestState, todayKey]);
 
   const skillMap = useMemo(() => {
     const map = new Map<string, NonNullable<typeof state>["skills"][number]>();
@@ -1085,6 +1166,16 @@ function TodayContent() {
         </div>
       </TavernCard>
 
+      {/* SHARED QUEST: Quiet 1-on-1 Accountability Card */}
+      <SharedQuestCard
+        sharedState={sharedQuestState}
+        loading={sharedQuestLoading}
+        todayKey={todayKey}
+        qualifyingQuestToday={qualifyingQuestToday}
+        onStateChange={handleSharedQuestStateChange}
+        onOpenManualLog={handleOpenManualSharedLog}
+      />
+
       {/* STEP 2 OF LINEAR FLOW: Inline Evening Check-In (hidden/locked once Day Closed) */}
       {!isDayClosed && (
         <TavernCard variant="surface">
@@ -1518,23 +1609,75 @@ function TodayContent() {
           state={state}
           onClose={() => setActiveProofQuest(null)}
           onSubmit={(proof) => {
-            const res = submitQuestProof(activeProofQuest.id, proof);
+            const completedQuest = activeProofQuest;
+            const res = submitQuestProof(completedQuest.id, proof);
             if (res.ok) {
               const lvlEvent = res.events?.find((e) => e.type === "level_up");
               if (lvlEvent) {
                 showBanner("ok", lvlEvent.title);
-              } else if (activeProofQuest.type === "punishment") {
+              } else if (completedQuest.type === "punishment") {
                 showBanner("ok", dict.tavern.recoveryCompletedToast);
               } else {
                 showBanner(
                   "ok",
                   interpolate(dict.tavern.questCompletedToast, {
-                    xp: activeProofQuest.xpReward,
+                    xp: completedQuest.xpReward,
                   })
                 );
               }
+
+              if (
+                cloudEmail &&
+                completedQuest.type !== "punishment" &&
+                sharedQuestState?.quest &&
+                !sharedQuestState.my_completed_today
+              ) {
+                const effectiveStatus = resolveSharedQuestStatus(
+                  sharedQuestState.quest.status,
+                  sharedQuestState.mutual_days,
+                  sharedQuestState.quest.target_days,
+                  sharedQuestState.quest.end_date,
+                  todayKey
+                );
+                const questMinutes = estimateQuestMinutes(completedQuest);
+                if (
+                  effectiveStatus === "active" &&
+                  isQualifyingMinutes(questMinutes, sharedQuestState.quest.min_minutes)
+                ) {
+                  setPendingSharedReflection({
+                    title: completedQuest.title,
+                    minutes: questMinutes,
+                  });
+                }
+              }
             }
             return res;
+          }}
+        />
+      )}
+
+      {/* Shared Quest Auto-Prompt / Manual Reflection Modal */}
+      {!activeProofQuest && pendingSharedReflection && sharedQuestState?.quest && (
+        <SharedQuestReflectionModal
+          sharedQuestId={sharedQuestState.quest.id}
+          todayKey={todayKey}
+          questTitle={pendingSharedReflection.title}
+          minutesFocused={pendingSharedReflection.minutes}
+          partnerName={sharedQuestState.partner_name}
+          partnerCompletedToday={sharedQuestState.partner_completed_today}
+          onClose={() => setPendingSharedReflection(null)}
+          onSuccess={(nextState) => {
+            setSharedQuestState(nextState);
+            showBanner(
+              "ok",
+              nextState.partner_completed_today
+                ? lang === "vi"
+                  ? "Đã lưu phản tư chung — ghi chú của bạn đồng hành đã mở khóa!"
+                  : "Shared reflection logged — your partner's note is now unlocked!"
+                : lang === "vi"
+                ? "Đã lưu phản tư Nhiệm vụ Chung cho hôm nay."
+                : "Shared Quest reflection logged for today."
+            );
           }}
         />
       )}

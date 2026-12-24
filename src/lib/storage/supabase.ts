@@ -11,14 +11,77 @@ import type {
   StorageMutationResult,
 } from "./adapter";
 import { isValidCharacterState } from "./local-guest";
+import {
+  FREE_STORAGE_QUOTA_BYTES,
+  isCloudProofPath,
+  MAX_RAW_IMAGE_BYTES,
+} from "./proofMedia";
 
-const MAX_BOSS_PROOF_BYTES = 2 * 1024 * 1024; // 2MB
 const ALLOWED_BOSS_PROOF_MIMES = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
   "image/gif",
 ]);
+const SIGNED_URL_EXPIRY_SECONDS = 3600;
+const SIGNED_URL_CACHE_TTL_MS = 50 * 60 * 1000; // 50 minutes
+
+export interface CloudStorageQuota {
+  usedBytes: number;
+  quotaBytes: number;
+  planTier: "free" | "pro";
+}
+
+export type UploadBossProofResult =
+  | {
+      ok: true;
+      path: string;
+      bytes: number;
+      usedBytes?: number;
+      quotaBytes?: number;
+    }
+  | {
+      ok: false;
+      error: string;
+      quotaExceeded?: boolean;
+    };
+
+const signedProofUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+function parseQuotaRpcPayload(data: unknown): CloudStorageQuota | null {
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || typeof row !== "object") return null;
+  const rec = row as {
+    storage_used_bytes?: unknown;
+    quota_bytes?: unknown;
+    plan_tier?: unknown;
+  };
+  const usedBytes = Number(rec.storage_used_bytes);
+  const quotaBytes = Number(rec.quota_bytes);
+  if (!Number.isFinite(usedBytes) || !Number.isFinite(quotaBytes)) {
+    return null;
+  }
+  return {
+    usedBytes: Math.max(0, usedBytes),
+    quotaBytes: quotaBytes > 0 ? quotaBytes : FREE_STORAGE_QUOTA_BYTES,
+    planTier: rec.plan_tier === "pro" ? "pro" : "free",
+  };
+}
+
+function extensionForProofMime(mimeType: string): string {
+  switch (mimeType.toLowerCase()) {
+    case "image/webp":
+      return "webp";
+    case "image/jpeg":
+      return "jpg";
+    case "image/png":
+      return "png";
+    case "image/gif":
+      return "gif";
+    default:
+      return "webp";
+  }
+}
 
 let cachedClient: SupabaseClient | null = null;
 
@@ -277,21 +340,44 @@ export function getSupabaseClient(): SupabaseClient | null {
   return cachedClient;
 }
 
+export async function fetchCloudStorageQuota(): Promise<CloudStorageQuota | null> {
+  try {
+    const client = getSupabaseClient();
+    if (!client) return null;
+
+    const {
+      data: { user },
+      error: authError,
+    } = await client.auth.getUser();
+    if (authError || !user) return null;
+
+    const { data, error } = await client.rpc("get_storage_quota_status");
+    if (error) return null;
+    return parseQuotaRpcPayload(data);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Uploads a milestone / boss proof image to the private `boss-proofs` bucket under
- * `${user.id}/${Date.now()}_${sanitizedName}` and returns ONLY the storage object path.
+ * Uploads a milestone / boss / quest proof image to the private `boss-proofs` bucket under
+ * `${user.id}/${questId}-${Date.now()}.${ext}` with atomic quota reservation & rollback.
  */
 export async function uploadBossProofImage(
-  file: File
-): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+  file: File | Blob,
+  questId?: string,
+  mimeType?: string
+): Promise<UploadBossProofResult> {
   try {
-    if (file.size > MAX_BOSS_PROOF_BYTES) {
+    if (file.size > MAX_RAW_IMAGE_BYTES) {
       return {
         ok: false,
-        error: "Proof image exceeds the 2MB limit. Please choose a smaller image.",
+        error: "Proof image exceeds the 5MB limit. Please choose a smaller image.",
       };
     }
-    if (file.type && !ALLOWED_BOSS_PROOF_MIMES.has(file.type)) {
+
+    const effectiveMime = (mimeType || file.type || "image/webp").toLowerCase();
+    if (!ALLOWED_BOSS_PROOF_MIMES.has(effectiveMime)) {
       return {
         ok: false,
         error: "Unsupported image format. Use JPEG, PNG, WebP, or GIF.",
@@ -319,32 +405,83 @@ export async function uploadBossProofImage(
     if (!user) {
       return {
         ok: false,
-        error: "Sign in to upload boss proof images to cloud storage.",
+        error: "Sign in to upload proof images to cloud storage.",
       };
     }
 
-    const sanitizedName =
-      file.name
-        .replace(/[^a-zA-Z0-9._-]/g, "_")
-        .replace(/_{2,}/g, "_")
-        .slice(0, 80) || "proof.png";
-    const path = `${user.id}/${Date.now()}_${sanitizedName}`;
+    const bytes = file.size;
+    const { data: reserveData, error: reserveError } = await client.rpc(
+      "reserve_proof_storage_bytes",
+      { p_bytes: bytes }
+    );
 
-    const { data, error } = await client.storage
-      .from("boss-proofs")
-      .upload(path, file, {
-        contentType: file.type || undefined,
-        upsert: false,
-      });
-
-    if (error) {
+    if (reserveError) {
+      const combined = `${reserveError.message ?? ""} ${reserveError.details ?? ""} ${reserveError.hint ?? ""}`;
+      if (/STORAGE_QUOTA_EXCEEDED/i.test(combined)) {
+        return {
+          ok: false,
+          error: "Cloud proof storage quota exceeded.",
+          quotaExceeded: true,
+        };
+      }
       return {
         ok: false,
-        error: error.message || "Failed to upload proof image.",
+        error: reserveError.message || "Failed to reserve cloud storage quota.",
       };
     }
 
-    return { ok: true, path: data?.path ?? path };
+    const quotaAfterReserve = parseQuotaRpcPayload(reserveData);
+
+    const rawPrefix =
+      questId?.trim() ||
+      ("name" in file && typeof file.name === "string"
+        ? file.name.replace(/\.[^.]+$/, "")
+        : "proof");
+    const safePrefix =
+      rawPrefix
+        .replace(/[^a-zA-Z0-9_-]/g, "_")
+        .replace(/_{2,}/g, "_")
+        .slice(0, 60) || "proof";
+    const ext = extensionForProofMime(effectiveMime);
+    const path = `${user.id}/${safePrefix}-${Date.now()}.${ext}`;
+
+    let uploadData: { path: string } | null = null;
+    let uploadError: { message?: string } | null = null;
+    try {
+      const res = await client.storage.from("boss-proofs").upload(path, file, {
+        contentType: effectiveMime,
+        upsert: false,
+      });
+      uploadData = res.data;
+      uploadError = res.error;
+    } catch (uploadThrown) {
+      uploadError = {
+        message:
+          uploadThrown instanceof Error
+            ? uploadThrown.message
+            : "Network error while uploading proof image.",
+      };
+    }
+
+    if (uploadError) {
+      try {
+        await client.rpc("release_proof_storage_bytes", { p_bytes: bytes });
+      } catch {
+        // Best-effort rollback; preserve original upload error
+      }
+      return {
+        ok: false,
+        error: uploadError.message || "Failed to upload proof image.",
+      };
+    }
+
+    return {
+      ok: true,
+      path: uploadData?.path ?? path,
+      bytes,
+      usedBytes: quotaAfterReserve?.usedBytes,
+      quotaBytes: quotaAfterReserve?.quotaBytes,
+    };
   } catch (err) {
     return {
       ok: false,
@@ -352,6 +489,104 @@ export async function uploadBossProofImage(
         err instanceof Error
           ? err.message
           : "Network error while uploading proof image.",
+    };
+  }
+}
+
+export async function getSignedProofImageUrl(
+  path: string
+): Promise<string | null> {
+  if (!isCloudProofPath(path)) return null;
+
+  const cached = signedProofUrlCache.get(path);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.url;
+  }
+
+  try {
+    const client = getSupabaseClient();
+    if (!client) return null;
+
+    const { data, error } = await client.storage
+      .from("boss-proofs")
+      .createSignedUrl(path, SIGNED_URL_EXPIRY_SECONDS);
+    if (error || !data?.signedUrl) {
+      return null;
+    }
+
+    signedProofUrlCache.set(path, {
+      url: data.signedUrl,
+      expiresAt: Date.now() + SIGNED_URL_CACHE_TTL_MS,
+    });
+    return data.signedUrl;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteCloudProofImage(
+  path: string,
+  bytes?: number
+): Promise<{
+  ok: boolean;
+  usedBytes?: number;
+  quotaBytes?: number;
+  error?: string;
+}> {
+  try {
+    const client = getSupabaseClient();
+    if (!client) {
+      return { ok: false, error: "Cloud storage is not configured." };
+    }
+
+    const {
+      data: { user },
+      error: authError,
+    } = await client.auth.getUser();
+    if (authError) {
+      return {
+        ok: false,
+        error: authError.message || "Authentication check failed.",
+      };
+    }
+    if (!user) {
+      return {
+        ok: false,
+        error: "Sign in to manage cloud proof images.",
+      };
+    }
+
+    const { error: removeError } = await client.storage
+      .from("boss-proofs")
+      .remove([path]);
+    if (removeError) {
+      return {
+        ok: false,
+        error: removeError.message || "Failed to delete cloud proof image.",
+      };
+    }
+
+    signedProofUrlCache.delete(path);
+
+    const releaseBytes = Math.max(0, Math.round(bytes ?? 0));
+    const { data: releaseData } = await client.rpc(
+      "release_proof_storage_bytes",
+      { p_bytes: releaseBytes }
+    );
+    const parsedQuota = parseQuotaRpcPayload(releaseData);
+
+    return {
+      ok: true,
+      usedBytes: parsedQuota?.usedBytes,
+      quotaBytes: parsedQuota?.quotaBytes,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Network error while deleting cloud proof image.",
     };
   }
 }
@@ -388,11 +623,14 @@ export class SupabaseCloudAdapter implements StorageAdapter {
         plan_tier?: unknown;
         working_style_profile?: unknown;
         psych_profile?: unknown;
+        storage_used_bytes?: unknown;
       } | null = null;
 
       const primaryRes = await client
         .from("character_states")
-        .select("state_json, plan_tier, working_style_profile, psych_profile")
+        .select(
+          "state_json, plan_tier, working_style_profile, psych_profile, storage_used_bytes"
+        )
         .eq("user_id", user.id)
         .maybeSingle();
 
@@ -449,6 +687,15 @@ export class SupabaseCloudAdapter implements StorageAdapter {
       }
       if (row.psych_profile && typeof row.psych_profile === "object") {
         hydratedState.psychProfile = row.psych_profile as PsychProfile;
+      }
+      if (
+        row.storage_used_bytes != null &&
+        Number.isFinite(Number(row.storage_used_bytes))
+      ) {
+        hydratedState.storageUsedBytes = Math.max(
+          0,
+          Number(row.storage_used_bytes)
+        );
       }
 
       return { status: "ok", state: hydratedState, ownerUserId: user.id };

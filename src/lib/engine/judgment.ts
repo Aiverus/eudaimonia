@@ -287,6 +287,10 @@ export function completeQuest(
           proofText: trimmedProof,
           proofUrl: proof.proofUrl?.trim() || undefined,
           proofImageDataUrl: proof.proofImageDataUrl || undefined,
+          proofImageBytes:
+            typeof proof.proofImageBytes === "number"
+              ? proof.proofImageBytes
+              : undefined,
           proofOutcomeMetric: proof.proofOutcomeMetric?.trim() || undefined,
           proofPrerequisiteOverride: proof.proofPrerequisiteOverride?.trim() || undefined,
           proofReflection: proof.proofReflection?.trim() || undefined,
@@ -732,6 +736,7 @@ function rollWeeklyQuests(quests: Quest[], nextDayKey: string, nowIso: string): 
       proofText: undefined,
       proofUrl: undefined,
       proofImageDataUrl: undefined,
+      proofImageBytes: undefined,
       proofOutcomeMetric: undefined,
       proofPrerequisiteOverride: undefined,
       proofReflection: undefined,

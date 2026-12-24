@@ -62,6 +62,7 @@ export interface QuestProofInput {
   proofText: string;
   proofUrl?: string;
   proofImageDataUrl?: string;
+  proofImageBytes?: number;
   proofOutcomeMetric?: string;
   proofPrerequisiteOverride?: string;
   proofReflection?: string;
@@ -168,6 +169,7 @@ export interface Quest {
   proofText?: string;
   proofUrl?: string;
   proofImageDataUrl?: string;
+  proofImageBytes?: number;
   completedAt?: string;
   createdAt: string;
   mechanic?: QuestMechanic;
@@ -238,7 +240,8 @@ export type LedgerEventType =
   | "inn_rest_earned"
   | "inn_rest_used"
   | "chapter_unlocked"
-  | "oath_sworn";
+  | "oath_sworn"
+  | "shared_quest_completed";
 
 export interface LedgerEvent {
   id: string;
@@ -283,6 +286,7 @@ export interface CharacterState {
   comfortBoundaries: ComfortBoundaries;
   realityCalibration?: RealityCalibration;
   planTier?: PlanTier;
+  storageUsedBytes?: number;
   workingStyleProfile?: WorkingStyleProfile;
   psychProfile?: PsychProfile;
   recentQuestIds?: Record<string, RecentQuestEntry[]>;
@@ -303,6 +307,7 @@ export interface CharacterState {
   quests: Quest[];
   dailyLogs: DailyLog[];
   events: LedgerEvent[];
+  claimedSharedQuestIds?: string[];
   day1Snapshot: Day1Snapshot;
 }
 

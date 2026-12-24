@@ -8,17 +8,29 @@ import {
   Cloud,
   Compass,
   Flame,
+  HardDrive,
   Lock,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { useGame } from "@/components/providers/GameProvider";
 import { useLanguage, useTheme } from "@/components/providers/PreferencesProvider";
 import { getOverallCharacterLevel, type PlanTier } from "@/lib/engine";
+import {
+  clearLocalProofCache,
+  formatBytes,
+  getLocalProofCacheStats,
+  getQuotaBytesForTier,
+} from "@/lib/storage/proofMedia";
+import {
+  fetchCloudStorageQuota,
+  type CloudStorageQuota,
+} from "@/lib/storage/supabase";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { PreferenceControls } from "@/components/ui/PreferenceControls";
@@ -47,6 +59,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [resetting, setResetting] = useState(false);
   const [retryingSync, setRetryingSync] = useState(false);
 
+  const [cloudQuota, setCloudQuota] = useState<CloudStorageQuota | null>(null);
+  const [localCacheStats, setLocalCacheStats] = useState<{
+    count: number;
+    totalBytes: number;
+    guestOnlyCount: number;
+  } | null>(null);
+  const [loadingStorageStats, setLoadingStorageStats] = useState(false);
+  const [confirmingClearCache, setConfirmingClearCache] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [cacheNotice, setCacheNotice] = useState<string | null>(null);
+
   const isLight = resolvedTheme === "light";
   const amberCtaText = isLight ? "text-[#FFFDF9]" : "text-[#14100b]";
 
@@ -63,9 +86,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [hydrated, justAuthenticatedFromCallback, state, clearAuthCallbackFlag]);
 
+  const currentPlanTier: PlanTier = state?.planTier ?? "free";
+  const isProPreview = currentPlanTier === "pro";
+
+  useEffect(() => {
+    if (!showAccountModal) return;
+
+    let cancelled = false;
+    setLoadingStorageStats(true);
+
+    Promise.all([
+      getLocalProofCacheStats(),
+      cloudEmail ? fetchCloudStorageQuota() : Promise.resolve(null),
+    ])
+      .then(([localStats, quota]) => {
+        if (cancelled) return;
+        setLocalCacheStats(localStats);
+        setCloudQuota(quota);
+      })
+      .catch(() => {
+        if (cancelled) return;
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingStorageStats(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showAccountModal, cloudEmail, currentPlanTier]);
+
   function closeAccountModal() {
     setShowAccountModal(false);
     setConfirmingReset(false);
+    setConfirmingClearCache(false);
+    setCacheNotice(null);
   }
 
   async function handleRetrySync() {
@@ -77,8 +134,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const currentPlanTier: PlanTier = state?.planTier ?? "free";
-  const isProPreview = currentPlanTier === "pro";
+  async function handleClearLocalCache() {
+    setClearingCache(true);
+    try {
+      const { clearedCount, clearedBytes } = await clearLocalProofCache();
+      const refreshed = await getLocalProofCacheStats();
+      setLocalCacheStats(refreshed);
+      setConfirmingClearCache(false);
+      setCacheNotice(
+        lang === "vi"
+          ? `Đã xóa ${clearedCount} mục (${formatBytes(clearedBytes)})`
+          : `Cleared ${clearedCount} ${clearedCount === 1 ? "item" : "items"} (${formatBytes(clearedBytes)})`
+      );
+    } finally {
+      setClearingCache(false);
+    }
+  }
+
+  const effectiveQuotaBytes =
+    cloudQuota && cloudQuota.planTier === currentPlanTier
+      ? cloudQuota.quotaBytes
+      : getQuotaBytesForTier(currentPlanTier);
+  const effectiveCloudUsedBytes =
+    cloudQuota?.usedBytes ?? state?.storageUsedBytes ?? 0;
+  const cloudQuotaRatio =
+    effectiveQuotaBytes > 0
+      ? Math.min(1, Math.max(0, effectiveCloudUsedBytes / effectiveQuotaBytes))
+      : 0;
+  const cloudQuotaPercent =
+    effectiveQuotaBytes > 0
+      ? (effectiveCloudUsedBytes / effectiveQuotaBytes) * 100
+      : 0;
+  const isFreeNearOrAtLimit =
+    Boolean(cloudEmail) && currentPlanTier === "free" && cloudQuotaPercent >= 80;
+  const isCloudAtLimit = cloudQuotaPercent >= 100;
+  const localCacheCount = localCacheStats?.count ?? 0;
+  const localCacheBytes = localCacheStats?.totalBytes ?? 0;
+  const isLocalCacheEmpty =
+    localCacheStats !== null && localCacheCount === 0 && localCacheBytes === 0;
 
   const accountModal = showAccountModal ? (
     <ModalPortal
@@ -168,7 +261,203 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
               </div>
             </div>
+          </>
+        )}
 
+        <div className="scroll-divider my-4" />
+
+        {/* Compact Proof Storage & Cache Section */}
+        <div className="space-y-3 rounded-xl border border-tavern-border bg-tavern-bg p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-parchment">
+              <HardDrive className="h-3.5 w-3.5 text-amber-lantern" aria-hidden="true" />
+              {lang === "vi" ? "Lưu trữ Minh chứng & Bộ nhớ đệm" : "Proof Storage & Cache"}
+            </span>
+            {loadingStorageStats && (
+              <span className="text-[10px] text-ash">
+                {lang === "vi" ? "Đang tải..." : "Loading..."}
+              </span>
+            )}
+          </div>
+
+          {/* Cloud Storage Quota Meter (signed-in users) */}
+          {cloudEmail && (
+            <div className="space-y-2 border-b border-tavern-border pb-3">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 text-ash">
+                  <Cloud className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {lang === "vi" ? "Dung lượng đám mây" : "Cloud Storage"}
+                </span>
+                <span
+                  className={`font-mono-num tabular-nums font-medium ${
+                    isCloudAtLimit
+                      ? "text-crimson"
+                      : cloudQuotaPercent >= 80
+                        ? "text-amber-lantern"
+                        : "text-parchment"
+                  }`}
+                >
+                  {lang === "vi"
+                    ? `Đã dùng ${formatBytes(effectiveCloudUsedBytes)} / ${formatBytes(effectiveQuotaBytes)}`
+                    : `${formatBytes(effectiveCloudUsedBytes)} / ${formatBytes(effectiveQuotaBytes)} used`}
+                </span>
+              </div>
+
+              <div
+                className="eu-progress-track h-1.5 w-full"
+                role="progressbar"
+                aria-label={
+                  lang === "vi" ? "Dung lượng lưu trữ đám mây" : "Cloud proof storage usage"
+                }
+                aria-valuenow={Math.min(100, Math.round(cloudQuotaPercent))}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div
+                  className={`eu-progress-fill ${
+                    isCloudAtLimit
+                      ? "eu-progress-fill--crimson"
+                      : cloudQuotaPercent >= 80
+                        ? "eu-progress-fill--rusty"
+                        : ""
+                  }`}
+                  style={{ "--progress-ratio": cloudQuotaRatio } as React.CSSProperties}
+                />
+              </div>
+
+              {isFreeNearOrAtLimit && (
+                <div
+                  className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed ${
+                    isCloudAtLimit
+                      ? "border-crimson/35 bg-crimson/10 text-crimson"
+                      : "border-amber-lantern/35 bg-amber-lantern/10 text-parchment"
+                  }`}
+                >
+                  <p>
+                    {isCloudAtLimit
+                      ? lang === "vi"
+                        ? "Dung lượng ảnh minh chứng gói Miễn phí (25 MB) đã đầy."
+                        : "Your 25 MB Free cloud proof storage is full."
+                      : lang === "vi"
+                        ? "Bạn sắp đạt giới hạn 25 MB ảnh minh chứng của gói Miễn phí."
+                        : "You're approaching your 25 MB Free cloud proof storage limit."}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <Link
+                      href="/log#chronicle"
+                      onClick={closeAccountModal}
+                      className="inline-flex items-center rounded-lg border border-tavern-border bg-tavern-surface px-2.5 py-1 text-[11px] font-medium text-parchment transition-colors hover:border-amber-lantern/50 hover:text-amber-lantern"
+                    >
+                      {lang === "vi" ? "Quản lý ảnh minh chứng" : "Manage proof images"}
+                    </Link>
+                    <Link
+                      href="/calibration"
+                      onClick={closeAccountModal}
+                      className="inline-flex items-center rounded-lg border border-amber-lantern/45 bg-amber-lantern/12 px-2.5 py-1 text-[11px] font-medium text-amber-lantern transition-colors hover:bg-amber-lantern/20"
+                    >
+                      {lang === "vi" ? "Nâng cấp Pro · 500 MB" : "Upgrade to Pro · 500 MB"}
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Local IndexedDB Cache (ALL users — Cloud & Guest) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-parchment">
+                  {lang === "vi" ? "Bộ nhớ đệm cục bộ" : "Local Device Cache"}
+                </div>
+                <div className="font-mono-num tabular-nums mt-0.5 text-[11px] text-ash">
+                  {loadingStorageStats && !localCacheStats
+                    ? "..."
+                    : lang === "vi"
+                      ? `${localCacheCount} ảnh đã lưu đệm · ${formatBytes(localCacheBytes)}`
+                      : `${localCacheCount} ${localCacheCount === 1 ? "cached image" : "cached images"} · ${formatBytes(localCacheBytes)}`}
+                </div>
+              </div>
+
+              {!confirmingClearCache && (
+                <button
+                  type="button"
+                  disabled={clearingCache || isLocalCacheEmpty}
+                  onClick={() => {
+                    setCacheNotice(null);
+                    setConfirmingClearCache(true);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-tavern-border bg-tavern-surface px-2.5 py-1.5 text-xs font-medium text-ash transition-colors hover:border-amber-lantern/40 hover:text-parchment disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {lang === "vi" ? "Xóa bộ nhớ đệm" : "Clear Local Cache"}
+                </button>
+              )}
+            </div>
+
+            {confirmingClearCache && (
+              <div
+                className={`space-y-2.5 rounded-lg border p-2.5 ${
+                  cloudEmail
+                    ? "border-amber-lantern/35 bg-amber-lantern/10"
+                    : "border-crimson/35 bg-crimson/10"
+                }`}
+              >
+                <p
+                  className={`text-[11px] leading-relaxed ${
+                    cloudEmail ? "text-parchment" : "text-crimson"
+                  }`}
+                >
+                  {cloudEmail
+                    ? lang === "vi"
+                      ? "Ảnh minh chứng đã đồng bộ lên đám mây vẫn hoàn toàn an toàn. Thao tác này chỉ xóa bộ nhớ đệm cục bộ trên thiết bị này."
+                      : "Your synced cloud proofs stay safe. This only removes local thumbnails/blobs cached on this device."
+                    : lang === "vi"
+                      ? "Bạn đang ở Chế độ khách. Xóa bộ nhớ đệm sẽ xóa vĩnh viễn các ảnh minh chứng chỉ lưu trên thiết bị này."
+                      : "You're in Guest Mode. Clearing local cache permanently deletes local-only proof images stored on this device."}
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={clearingCache}
+                    onClick={() => setConfirmingClearCache(false)}
+                    className="rounded-lg px-2.5 py-1 text-xs text-ash transition-colors hover:text-parchment disabled:opacity-50"
+                  >
+                    {dict.common.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={clearingCache}
+                    onClick={handleClearLocalCache}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 ${
+                      cloudEmail
+                        ? `bg-amber-lantern ${amberCtaText}`
+                        : "bg-crimson text-white"
+                    }`}
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    {clearingCache
+                      ? lang === "vi"
+                        ? "Đang xóa..."
+                        : "Clearing..."
+                      : lang === "vi"
+                        ? "Xác nhận xóa"
+                        : "Confirm Clear"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {cacheNotice && (
+              <p role="status" className="text-[11px] font-medium text-verdant">
+                {cacheNotice}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {state && (
+          <>
             <div className="scroll-divider my-4" />
 
             {confirmingReset ? (
