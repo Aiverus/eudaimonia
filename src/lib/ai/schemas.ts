@@ -228,6 +228,20 @@ export const PunishmentResponseSchema = z.object({
   rationale: z.string().min(5).max(300),
 });
 
+export const RecentHistoryDaySchema = z.object({
+  dayKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  status: z.enum(["disciplined", "partial", "missed", "inn_rest"]),
+  completedCount: z.number().int().min(0).max(20),
+  missedCount: z.number().int().min(0).max(20),
+  disciplineRating: z.number().int().min(1).max(5),
+  winNote: z.string().max(400).optional(),
+  obstacleNote: z.string().max(400).optional(),
+  completedHoursLocal: z.array(z.number().int().min(0).max(23)).max(20).optional(),
+  skippedQuestTitles: z.array(z.string().max(160)).max(10).optional(),
+});
+
+export type RecentHistoryDay = z.infer<typeof RecentHistoryDaySchema>;
+
 export const CampfireVerdictRequestSchema = z.object({
   archetypeClass: z.string().min(1).max(80),
   dayStatus: z.enum(["disciplined", "partial", "missed", "inn_rest"]),
@@ -237,6 +251,7 @@ export const CampfireVerdictRequestSchema = z.object({
   completedCount: z.number().int().min(0).max(50),
   missedCount: z.number().int().min(0).max(50),
   streak: z.number().int().min(0).max(5000),
+  recentHistory: z.array(RecentHistoryDaySchema).max(7).optional(),
   language: LanguageSchema,
 });
 

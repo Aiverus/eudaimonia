@@ -216,12 +216,15 @@ export function completeQuest(
     };
   }
 
-  // Enforce Progression Lock during active Punishment Quest
+  // Enforce Progression Lock during active Restart Momentum step
   if (state.punishmentLocked && (quest.type === "boss" || quest.type === "weekly")) {
     return {
       state,
       events: [],
-      error: dict.punishmentLockError,
+      error:
+        lang === "vi"
+          ? "Tiến độ Cột mốc Chương và Thử thách Tuần đang tạm khóa cho đến khi bạn hoàn thành bước Khởi động lại 5 phút kèm ghi chú ngắn."
+          : "Chapter Milestone and Weekly Challenge progress is locked until you complete your 5-minute Restart Momentum step with a quick proof note.",
     };
   }
 
@@ -307,8 +310,14 @@ export function completeQuest(
       type: "punishment_cleared",
       dayKey: state.currentDayKey,
       timestamp: nowIso,
-      title: interpolate(dict.recoveryClearedTitle, { title: quest.title }),
-      detail: dict.recoveryClearedDetail,
+      title:
+        lang === "vi"
+          ? `Đã hoàn thành Khởi động lại: ${quest.title}`
+          : `Restart Momentum Cleared: ${quest.title}`,
+      detail:
+        lang === "vi"
+          ? "Đã lấy lại nhịp! Cột mốc Chương và Thử thách Tuần đã mở khóa trở lại."
+          : "Momentum restored! Chapter Milestones and Weekly Challenges are unlocked again.",
       skillId: quest.skillId,
       xpDelta: quest.xpReward,
     });
@@ -401,64 +410,62 @@ export function completeQuest(
 }
 
 export function buildDefaultPunishmentQuest(
-  boundaries: ComfortBoundaries,
+  _boundaries: ComfortBoundaries,
   missedSkillName: string,
   missedSkillId: string,
   dayKey: string,
   chapterIndex: number,
   nowIso: string = new Date().toISOString(),
-  lang: Language = "en"
+  lang: Language = "en",
+  chapterContext?: { chapterTitle?: string; bossTitle?: string }
 ): Quest {
   const dict = getDictionary(lang).engine.judgment;
-  const intensityLabel = dict.punishmentIntensity[boundaries.intensity];
-  const focusMinutes =
-    boundaries.intensity === "spartan" ? 90 : boundaries.intensity === "demanding" ? 60 : 45;
-  const physicalMinutes =
-    boundaries.intensity === "spartan" ? 35 : boundaries.intensity === "demanding" ? 25 : 20;
+  const cleanSkill = missedSkillName.trim();
+  const isGenericSkill = !cleanSkill || cleanSkill === dict.defaultCoreCraft;
+  const chapterTitle = chapterContext?.chapterTitle?.trim();
+  const bossTitle = chapterContext?.bossTitle?.trim();
+  const targetGoal = bossTitle || chapterTitle;
 
-  const pool: Array<{ category: "focus" | "physical" | "social"; title: string; description: string }> = [
-    {
-      category: "focus",
-      title: interpolate(dict.punishmentFocusTitle, { intensity: intensityLabel }),
-      description: interpolate(dict.punishmentFocusDesc, {
-        minutes: focusMinutes,
-        skillName: missedSkillName,
-      }),
-    },
-    {
-      category: "physical",
-      title: interpolate(dict.punishmentPhysicalTitle, { intensity: intensityLabel }),
-      description: interpolate(dict.punishmentPhysicalDesc, {
-        minutes: physicalMinutes,
-        skillName: missedSkillName,
-      }),
-    },
-    {
-      category: "social",
-      title: interpolate(dict.punishmentSocialTitle, { intensity: intensityLabel }),
-      description: interpolate(dict.punishmentSocialDesc, {
-        skillName: missedSkillName,
-      }),
-    },
-  ];
+  const title =
+    lang === "vi"
+      ? !isGenericSkill
+        ? `5p Khởi động lại nhịp độ: Bước nhỏ cho ${cleanSkill}`
+        : chapterTitle
+        ? `5p Khởi động lại nhịp độ: Bước nhỏ cho ${chapterTitle}`
+        : "5p Khởi động lại nhịp độ: Bước nhỏ đầu tiên"
+      : !isGenericSkill
+      ? `5m Restart Momentum: Open ${cleanSkill}`
+      : chapterTitle
+      ? `5m Restart Momentum: First Small Step on ${chapterTitle}`
+      : "5m Restart Momentum: First Small Step";
 
-  const allowed = pool.filter((item) => boundaries[item.category]);
-  const chosen = (allowed.length > 0 ? allowed : [pool[0]])[
-    Math.abs(dayKey.split("").reduce((a, c) => a + c.charCodeAt(0), 0)) %
-      Math.max(1, allowed.length)
-  ];
+  const description =
+    lang === "vi"
+      ? targetGoal
+        ? `Chào mừng quay lại. Dành 5 phút nhẹ nhàng làm một bước thật nhỏ cho "${targetGoal}" (gạch 3 ý đầu dòng, mở tài liệu hoặc viết đoạn nháp đầu tiên) để có ngay một chiến thắng trung thực và mở khóa bảng hôm nay.`
+        : `Chào mừng quay lại. Dành 5 phút nhẹ nhàng làm một bước thật nhỏ cho ${cleanSkill || dict.defaultCoreCraft} (gạch 3 ý đầu dòng, mở tài liệu hoặc viết đoạn nháp đầu tiên) để có ngay một chiến thắng trung thực và mở khóa bảng hôm nay.`
+      : targetGoal
+      ? `Welcome back. Spend 5 calm minutes on one tiny, real step toward "${targetGoal}" (outline 3 bullets, open your workspace, or write one rough draft) to earn an immediate win and unlock today's board.`
+      : `Welcome back. Spend 5 calm minutes on one tiny, real step in ${cleanSkill || dict.defaultCoreCraft} (outline 3 bullets, open your workspace, or write one rough draft) to earn an immediate win and unlock today's board.`;
 
   return {
     id: `q_pun_${dayKey}_${Date.now()}`,
     type: "punishment",
-    title: chosen.title,
-    description: chosen.description,
+    title,
+    description,
     skillId: missedSkillId,
     xpReward: 40,
-    difficulty: "hard",
+    difficulty: "easy",
     status: "locked_in",
     dueDate: addDaysToDayKey(dayKey, 1),
     chapterIndex,
+    estimatedMinutes: 5,
+    baseEstimatedMinutes: 5,
+    servesGoal: targetGoal
+      ? lang === "vi"
+        ? `Chương ${chapterIndex}: ${targetGoal}`
+        : `Chapter ${chapterIndex}: ${targetGoal}`
+      : undefined,
     createdAt: nowIso,
   };
 }
@@ -968,6 +975,10 @@ export function runMidnightJudgment(
       const primaryMissed = missedMandatory[0];
       const missedSkill =
         updatedSkills.find((s) => s.id === primaryMissed.skillId) ?? updatedSkills[0];
+      const activeChapter = state.chapters.find((c) => c.index === state.activeChapterIndex);
+      const overrideMinutes = punishmentOverride
+        ? parseMinutesFromTitle(punishmentOverride.title) ?? 5
+        : 5;
 
       const punQuest: Quest = punishmentOverride
         ? {
@@ -977,10 +988,12 @@ export function runMidnightJudgment(
             description: punishmentOverride.description,
             skillId: punishmentOverride.skillId ?? missedSkill?.id ?? primaryMissed.skillId,
             xpReward: 40,
-            difficulty: "hard",
+            difficulty: "easy",
             status: "locked_in",
             dueDate: nextDayKey,
             chapterIndex: state.activeChapterIndex,
+            estimatedMinutes: overrideMinutes,
+            baseEstimatedMinutes: overrideMinutes,
             createdAt: nowIso,
           }
         : buildDefaultPunishmentQuest(
@@ -990,7 +1003,11 @@ export function runMidnightJudgment(
             judgedDayKey,
             state.activeChapterIndex,
             nowIso,
-            lang
+            lang,
+            {
+              chapterTitle: activeChapter?.title,
+              bossTitle: activeChapter?.bossTitle,
+            }
           );
 
       updatedQuests = [punQuest, ...updatedQuests];
@@ -1004,8 +1021,14 @@ export function runMidnightJudgment(
         type: "punishment_issued",
         dayKey: judgedDayKey,
         timestamp: nowIso,
-        title: interpolate(dict.recoveryIssuedTitle, { title: punQuest.title }),
-        detail: interpolate(dict.recoveryIssuedDetail, { count: missedMandatory.length }),
+        title:
+          lang === "vi"
+            ? `Sẵn sàng khởi động lại: ${punQuest.title}`
+            : `Restart Momentum Ready: ${punQuest.title}`,
+        detail:
+          lang === "vi"
+            ? "Chào mừng quay lại — hoàn thành bước nhỏ 5 phút trung thực này để mở khóa lại Cột mốc Chương và Thử thách Tuần."
+            : "Welcome back — complete this 5-minute honest win to unlock Chapter Milestones and Weekly Challenges.",
         skillId: punQuest.skillId,
       });
     }
@@ -1216,8 +1239,14 @@ function bulkSettleOverdueGap(
         type: "decay",
         dayKey: lastMissedDayKey,
         timestamp: nowIso,
-        title: `${skill.name} decayed (-${lost} XP)`,
-        detail: `Extended absence (${totalGapDays} days) caused accumulated skill decay.`,
+        title:
+          lang === "vi"
+            ? `${skill.name} hạ nhịp (-${lost} XP)`
+            : `${skill.name} cooled down (-${lost} XP)`,
+        detail:
+          lang === "vi"
+            ? `Sau ${totalGapDays} ngày tạm nghỉ, kỹ năng cần một bước khởi động nhẹ để lấy lại nhịp.`
+            : `After ${totalGapDays} days away, this skill cooled down. A 5-minute restart builds momentum back.`,
         skillId: skill.id,
         xpDelta: -lost,
       });
@@ -1230,8 +1259,14 @@ function bulkSettleOverdueGap(
         type: "de_level",
         dayKey: lastMissedDayKey,
         timestamp: nowIso,
-        title: `${skill.name} dropped to Level ${skill.level}`,
-        detail: `Extended absence caused ${skill.name} to lose ${startLevel - skill.level} level(s).`,
+        title:
+          lang === "vi"
+            ? `${skill.name} về Cấp ${skill.level}`
+            : `${skill.name} settled at Level ${skill.level}`,
+        detail:
+          lang === "vi"
+            ? `${totalGapDays} ngày tạm nghỉ khiến ${skill.name} giảm ${startLevel - skill.level} cấp. Bạn có thể nhanh chóng lấy lại nhịp từ hôm nay.`
+            : `Time away (${totalGapDays} days) lowered ${skill.name} by ${startLevel - skill.level} level(s). A quick restart builds momentum back.`,
         skillId: skill.id,
         levelDelta: skill.level - startLevel,
       });
@@ -1260,6 +1295,7 @@ function bulkSettleOverdueGap(
     const primaryTpl = activeTemplates[0];
     const missedSkill =
       simulatedSkills.find((s) => s.id === primaryTpl.skillId) ?? simulatedSkills[0];
+    const activeChapter = current.chapters.find((c) => c.index === current.activeChapterIndex);
     const punQuest = buildDefaultPunishmentQuest(
       current.comfortBoundaries,
       missedSkill?.name ?? dict.defaultCoreCraft,
@@ -1267,7 +1303,11 @@ function bulkSettleOverdueGap(
       lastMissedDayKey,
       current.activeChapterIndex,
       nowIso,
-      lang
+      lang,
+      {
+        chapterTitle: activeChapter?.title,
+        bossTitle: activeChapter?.bossTitle,
+      }
     );
     updatedQuests = [punQuest, ...updatedQuests];
     punishmentLocked = true;
@@ -1279,8 +1319,14 @@ function bulkSettleOverdueGap(
       type: "punishment_issued",
       dayKey: lastMissedDayKey,
       timestamp: nowIso,
-      title: interpolate(dict.recoveryIssuedTitle, { title: punQuest.title }),
-      detail: interpolate(dict.recoveryBulkDetail, { days: totalGapDays }),
+      title:
+        lang === "vi"
+          ? `Sẵn sàng khởi động lại: ${punQuest.title}`
+          : `Restart Momentum Ready: ${punQuest.title}`,
+      detail:
+        lang === "vi"
+          ? `Chào mừng quay lại sau ${totalGapDays} ngày tạm nghỉ. Hoàn thành bước nhỏ 5 phút trung thực này để mở khóa lại Cột mốc Chương và Thử thách Tuần.`
+          : `Welcome back after ${totalGapDays} days away. Complete this 5-minute honest win to unlock Chapter Milestones and Weekly Challenges.`,
       skillId: punQuest.skillId,
     });
   }

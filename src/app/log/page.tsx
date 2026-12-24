@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Flame,
+  LayoutGrid,
   Lightbulb,
   Quote,
   Sparkles,
@@ -25,7 +27,25 @@ import { TavernCard } from "@/components/ui/TavernCard";
 import { AttributeRadarChart } from "@/components/growth-log/AttributeRadarChart";
 import { XpCurveChart } from "@/components/growth-log/XpCurveChart";
 import { ConsistencyHeatmap } from "@/components/growth-log/ConsistencyHeatmap";
+import {
+  ChronicleView,
+  getShippedProofQuests,
+} from "@/components/growth-log/ChronicleView";
 import { useStaggerReveal } from "@/lib/motion/useStaggerReveal";
+
+type LogTab = "overview" | "chronicle";
+
+function readTabFromLocation(): LogTab {
+  if (typeof window === "undefined") return "overview";
+  const params = new URLSearchParams(window.location.search);
+  if (
+    params.get("tab") === "chronicle" ||
+    window.location.hash.toLowerCase() === "#chronicle"
+  ) {
+    return "chronicle";
+  }
+  return "overview";
+}
 
 export default function InsightsPage() {
   return (
@@ -39,7 +59,45 @@ function InsightsContent() {
   const { state } = useGame();
   const { lang, dict, interpolate } = useLanguage();
   const patternsRef = useRef<HTMLDivElement | null>(null);
+  const [activeTab, setActiveTab] = useState<LogTab>("overview");
   const [showDeepAnalytics, setShowDeepAnalytics] = useState(false);
+
+  useEffect(() => {
+    setActiveTab(readTabFromLocation());
+    const syncFromUrl = () => {
+      setActiveTab(readTabFromLocation());
+    };
+    window.addEventListener("hashchange", syncFromUrl);
+    window.addEventListener("popstate", syncFromUrl);
+    return () => {
+      window.removeEventListener("hashchange", syncFromUrl);
+      window.removeEventListener("popstate", syncFromUrl);
+    };
+  }, []);
+
+  const handleTabChange = useCallback((next: LogTab) => {
+    setActiveTab(next);
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      if (next === "chronicle") {
+        url.searchParams.set("tab", "chronicle");
+      } else {
+        url.searchParams.delete("tab");
+        if (url.hash.toLowerCase() === "#chronicle") {
+          url.hash = "";
+        }
+      }
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // ignore history errors in restricted environments
+    }
+  }, []);
+
+  const shippedProofCount = useMemo(
+    () => (state ? getShippedProofQuests(state.quests).length : 0),
+    [state]
+  );
 
   const patterns = useMemo(
     () => (state ? analyzeHabitPatterns(state, lang) : null),
@@ -59,9 +117,10 @@ function InsightsContent() {
   const xpSeries = useMemo(() => (state ? buildXpHistorySeries(state, 14) : []), [state]);
   const heatmap = useMemo(() => (state ? buildConsistencyHeatmap(state, 56) : []), [state]);
 
-  const revealKey = patterns
-    ? patterns.insights.map((item) => item.id).join("|")
-    : "loading";
+  const revealKey =
+    activeTab === "overview" && patterns
+      ? patterns.insights.map((item) => item.id).join("|")
+      : `tab:${activeTab}`;
   useStaggerReveal(patternsRef, revealKey);
 
   if (!state || !patterns || !comparison) return null;
@@ -69,6 +128,11 @@ function InsightsContent() {
   const recentLogs = [...state.dailyLogs]
     .sort((a, b) => b.dayKey.localeCompare(a.dayKey))
     .slice(0, 8);
+
+  const tabLabels =
+    lang === "vi"
+      ? { overview: "Tổng quan", chronicle: "Nhật ký thành quả" }
+      : { overview: "Overview", chronicle: "Chronicle" };
 
   return (
     <div className="space-y-6">
@@ -81,6 +145,61 @@ function InsightsContent() {
         </h1>
         <p className="mt-1 text-xs text-ash">{dict.log.subtitle}</p>
       </div>
+
+      {/* Calm Segmented Tab Bar */}
+      <div
+        role="tablist"
+        aria-label={lang === "vi" ? "Chế độ xem Nhật ký" : "Insights views"}
+        className="inline-flex w-full rounded-2xl border border-tavern-border bg-tavern-surface p-1 sm:w-auto"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "overview"}
+          onClick={() => handleTabChange("overview")}
+          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-colors sm:flex-initial ${
+            activeTab === "overview"
+              ? "border border-amber-lantern/35 bg-tavern-walnut text-parchment shadow-xs"
+              : "border border-transparent text-ash hover:text-parchment"
+          }`}
+        >
+          <LayoutGrid className="h-3.5 w-3.5" />
+          <span>{tabLabels.overview}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "chronicle"}
+          onClick={() => handleTabChange("chronicle")}
+          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition-colors sm:flex-initial ${
+            activeTab === "chronicle"
+              ? "border border-amber-lantern/35 bg-tavern-walnut text-parchment shadow-xs"
+              : "border border-transparent text-ash hover:text-parchment"
+          }`}
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          <span>{tabLabels.chronicle}</span>
+          <span
+            className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+              activeTab === "chronicle"
+                ? "bg-amber-lantern/20 text-amber-lantern"
+                : "bg-tavern-bg text-ash"
+            }`}
+          >
+            {shippedProofCount}
+          </span>
+        </button>
+      </div>
+
+      {activeTab === "chronicle" ? (
+        <ChronicleView
+          quests={state.quests}
+          skills={state.skills}
+          currentDayKey={state.currentDayKey}
+        />
+      ) : (
+        <div className="space-y-6">
 
       {/* 4 Clean Signal Numbers (Zero Overload) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -280,6 +399,8 @@ function InsightsContent() {
           </div>
         )}
       </TavernCard>
+        </div>
+      )}
     </div>
   );
 }

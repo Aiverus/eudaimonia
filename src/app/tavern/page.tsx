@@ -24,6 +24,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
@@ -346,6 +347,48 @@ function TodayContent() {
     const missedList = todaysDailies.filter((q) => q.status !== "completed");
     const needsPunishment = !isInnRestToday && missedList.length > 0 && !state.punishmentLocked;
 
+    const recentHistory = state.dailyLogs
+      .filter((log) => log.dayKey < todayKey)
+      .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
+      .slice(-6)
+      .map((log) => {
+        const completedHoursLocal = state.quests
+          .filter((q) => {
+            if (q.status !== "completed" || !q.completedAt) return false;
+            const parsed = new Date(q.completedAt);
+            if (Number.isNaN(parsed.getTime())) return false;
+            return getLocalDateKey(parsed) === log.dayKey;
+          })
+          .map((q) => new Date(q.completedAt!).getHours())
+          .filter((hour) => Number.isInteger(hour) && hour >= 0 && hour <= 23)
+          .slice(0, 20);
+
+        const skippedQuestTitles = state.quests
+          .filter(
+            (q) =>
+              q.type === "daily" &&
+              q.dueDate === log.dayKey &&
+              q.status !== "completed"
+          )
+          .map((q) => q.title.trim().slice(0, 160))
+          .filter(Boolean)
+          .slice(0, 10);
+
+        return {
+          dayKey: log.dayKey,
+          status: log.status,
+          completedCount: Math.max(0, Math.min(20, Math.round(log.completedCount))),
+          missedCount: Math.max(0, Math.min(20, Math.round(log.missedCount))),
+          disciplineRating: Math.max(1, Math.min(5, Math.round(log.disciplineRating))),
+          ...(log.winNote?.trim() ? { winNote: log.winNote.trim().slice(0, 400) } : {}),
+          ...(log.obstacleNote?.trim()
+            ? { obstacleNote: log.obstacleNote.trim().slice(0, 400) }
+            : {}),
+          ...(completedHoursLocal.length > 0 ? { completedHoursLocal } : {}),
+          ...(skippedQuestTitles.length > 0 ? { skippedQuestTitles } : {}),
+        };
+      });
+
     const verdictPromise = (async (): Promise<string | undefined> => {
       const verdictRes = await fetch("/api/ai/campfire-verdict", {
         method: "POST",
@@ -367,6 +410,7 @@ function TodayContent() {
               : projectedStatus === "inn_rest"
               ? state.disciplinedStreak
               : 0,
+          recentHistory,
           language: lang,
         }),
       });
@@ -698,30 +742,54 @@ function TodayContent() {
         </TavernCard>
       )}
 
-      {/* Active Punishment Trial (only shown when triggered) */}
+      {/* Gentle Restart Momentum Card (Anti-Ostrich-Effect, shown after a missed day) */}
       {state.punishmentLocked && activePunishment && (
-        <TavernCard variant="crimson" className="p-5 sm:p-6">
+        <TavernCard variant="amber" className="relative overflow-hidden p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-crimson">
-                <Lock className="h-3.5 w-3.5" />
-                {dict.tavern.recoveryBannerTag}
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-lantern">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {lang === "vi"
+                    ? "Khởi động lại nhịp độ • Chào mừng quay lại"
+                    : "Restart Momentum • Welcome Back"}
+                </span>
+                <span className="font-mono-num inline-flex items-center gap-1 rounded-full border border-amber-lantern/35 bg-amber-lantern/12 px-2 py-0.5 text-[10px] font-semibold text-amber-lantern">
+                  <Clock className="h-3 w-3" />
+                  {interpolate(dict.common.minutesShort, {
+                    count: activePunishment.estimatedMinutes ?? 5,
+                  })}
+                </span>
               </div>
               <h2 className="font-display text-lg font-semibold text-parchment">
                 {activePunishment.title}
               </h2>
-              <p className="text-xs leading-relaxed text-parchment/80">
+              <p className="text-xs leading-relaxed text-parchment/85">
                 {activePunishment.description}
               </p>
+              <p className="text-[11px] text-ash">
+                {lang === "vi"
+                  ? "Không cần áy náy — chỉ cần một chiến thắng 5 phút trung thực để lấy lại nhịp và mở khóa bảng hôm nay."
+                  : "No guilt — just one 5-minute honest win to get moving again and unlock today's board."}
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveProofQuest(activePunishment)}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-crimson px-4 py-2.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
-            >
-              <ShieldAlert className="h-4 w-4" />
-              {dict.tavern.completeRecoveryCta}
-            </button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+              <QuestFocusTimer
+                quest={activePunishment}
+                estimatedMinutes={activePunishment.estimatedMinutes ?? 5}
+                onTimerComplete={handleTimerComplete}
+              />
+              <button
+                type="button"
+                onClick={() => setActiveProofQuest(activePunishment)}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-lantern px-4 py-2.5 text-xs font-semibold text-tavern-surface shadow-sm transition-opacity hover:opacity-90"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {lang === "vi"
+                  ? "Ghi nhận 5p & Mở khóa bảng"
+                  : "Log 5m Win & Unlock Board"}
+              </button>
+            </div>
           </div>
         </TavernCard>
       )}
@@ -1175,8 +1243,8 @@ function TodayContent() {
               <Crown className="h-3.5 w-3.5 text-amber-lantern" />
               {dict.tavern.milestonesDrawerTitle}
               {state.punishmentLocked && (
-                <span className="rounded-full bg-crimson/15 px-2 py-0.5 text-[10px] text-crimson">
-                  {dict.common.locked}
+                <span className="rounded-full bg-amber-lantern/15 px-2 py-0.5 text-[10px] text-amber-lantern">
+                  {lang === "vi" ? "Chờ bước 5p" : "5m restart"}
                 </span>
               )}
             </span>

@@ -5,6 +5,7 @@ import type {
   PsychProfileInput,
   RecalibratedPath,
   RecalibratePathRequest,
+  RecentHistoryDay,
   WorkingStyleProfileInput,
 } from "./schemas";
 
@@ -2655,6 +2656,271 @@ export function generateFallbackPunishment(
   return pick;
 }
 
+type TimeBucketKey = "morning" | "afternoon" | "evening" | "lateNight";
+type ObstacleBucketKey = "screens" | "fatigue" | "procrastination" | "schedule";
+
+const VERDICT_OBSTACLE_BUCKETS: Array<{
+  key: ObstacleBucketKey;
+  keywords: string[];
+}> = [
+  {
+    key: "screens",
+    keywords: [
+      "scroll",
+      "phone",
+      "youtube",
+      "tiktok",
+      "gaming",
+      "game",
+      "screen",
+      "feed",
+      "distract",
+      "social",
+      "lướt",
+      "điện thoại",
+      "mạng xã hội",
+      "màn hình",
+      "phân tâm",
+    ],
+  },
+  {
+    key: "fatigue",
+    keywords: [
+      "tired",
+      "sleep",
+      "fatigue",
+      "exhausted",
+      "late",
+      "burnout",
+      "energy",
+      "mệt",
+      "buồn ngủ",
+      "thức khuya",
+      "ngủ muộn",
+      "kiệt sức",
+      "thiếu ngủ",
+    ],
+  },
+  {
+    key: "procrastination",
+    keywords: [
+      "perfect",
+      "procrastin",
+      "overthink",
+      "overwhelm",
+      "stuck",
+      "avoid",
+      "resistance",
+      "trì hoãn",
+      "cầu toàn",
+      "suy nghĩ quá nhiều",
+      "quá tải",
+      "chần chừ",
+      "ngại bắt đầu",
+    ],
+  },
+  {
+    key: "schedule",
+    keywords: [
+      "exam",
+      "midterm",
+      "class",
+      "lecture",
+      "dinner",
+      "roommate",
+      "busy",
+      "meeting",
+      "deadline",
+      "kỳ thi",
+      "kiểm tra",
+      "bận",
+      "họp",
+      "lịch dày",
+      "tăng ca",
+    ],
+  },
+];
+
+function isMeaningfulObstacleNote(note?: string): boolean {
+  const trimmed = note?.trim() ?? "";
+  if (trimmed.length <= 4) return false;
+  const lower = trimmed.toLowerCase();
+  return (
+    lower !== "none" &&
+    lower !== "none noted." &&
+    lower !== "none noted" &&
+    lower !== "không ghi nhận." &&
+    lower !== "không ghi nhận" &&
+    lower !== "không có"
+  );
+}
+
+function getTimeBucket(hour: number): TimeBucketKey {
+  if (hour >= 5 && hour <= 11) return "morning";
+  if (hour >= 12 && hour <= 17) return "afternoon";
+  if (hour >= 18 && hour <= 23) return "evening";
+  return "lateNight";
+}
+
+function buildBehavioralObservationVerdict(
+  params: {
+    dayStatus: "disciplined" | "partial" | "missed" | "inn_rest";
+    completedCount: number;
+    missedCount: number;
+    streak: number;
+    obstacleNote?: string;
+    disciplineRating?: number;
+    recentHistory: RecentHistoryDay[];
+  },
+  resolvedLang: Language
+): string {
+  const history = params.recentHistory;
+  const totalDays = history.length + 1;
+
+  // 1. Repeated skipped quests across recent days
+  const skippedMap = new Map<string, { title: string; count: number }>();
+  for (const day of history) {
+    const seenToday = new Set<string>();
+    for (const rawTitle of day.skippedQuestTitles ?? []) {
+      const cleaned = rawTitle.trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seenToday.has(key)) continue;
+      seenToday.add(key);
+      const prev = skippedMap.get(key);
+      skippedMap.set(key, {
+        title: prev?.title ?? cleaned,
+        count: (prev?.count ?? 0) + 1,
+      });
+    }
+  }
+  const topSkipped = [...skippedMap.values()].sort((a, b) => b.count - a.count)[0];
+
+  // 2. Recurring obstacle keywords across recent days + today
+  const obstacleNotes = [
+    ...history.map((d) => d.obstacleNote),
+    params.obstacleNote,
+  ].filter(isMeaningfulObstacleNote) as string[];
+
+  const topObstacle = VERDICT_OBSTACLE_BUCKETS.map((bucket) => ({
+    key: bucket.key,
+    count: obstacleNotes.filter((note) =>
+      bucket.keywords.some((kw) => matchesKeyword(note, kw))
+    ).length,
+  })).sort((a, b) => b.count - a.count)[0];
+
+  // 3. Time-of-day completion cluster across recent days
+  const bucketCounts: Record<TimeBucketKey, number> = {
+    morning: 0,
+    afternoon: 0,
+    evening: 0,
+    lateNight: 0,
+  };
+  let totalHours = 0;
+  for (const day of history) {
+    for (const hour of day.completedHoursLocal ?? []) {
+      if (Number.isInteger(hour) && hour >= 0 && hour <= 23) {
+        bucketCounts[getTimeBucket(hour)] += 1;
+        totalHours += 1;
+      }
+    }
+  }
+  const sortedBuckets = (Object.entries(bucketCounts) as Array<[TimeBucketKey, number]>).sort(
+    (a, b) => b[1] - a[1]
+  );
+  const topTimeBucket = sortedBuckets[0];
+  const topTimePct =
+    totalHours > 0 ? Math.round((topTimeBucket[1] / totalHours) * 100) : 0;
+  const hasTimeCluster = totalHours >= 3 && topTimeBucket[1] >= 2 && topTimePct >= 60;
+
+  // Pick the sharpest grounded behavioral observation
+  if (topSkipped && topSkipped.count >= 2) {
+    if (resolvedLang === "vi") {
+      return `Trong ${totalDays} ngày qua, nhiệm vụ "${topSkipped.title}" đã bị bỏ lỡ ${topSkipped.count} lần—dấu hiệu cho thấy lực cản nằm ở bước khởi động chứ không phải khả năng của bạn. Ngày mai, hãy thu gọn bước mở đầu xuống 10 phút và làm nó ngay sau nhiệm vụ bạn hoàn thành đều nhất.`;
+    }
+    return `Over the last ${totalDays} days, "${topSkipped.title}" was left unfinished ${topSkipped.count} times, which usually points to start-up friction rather than low willpower. Tomorrow, shrink its opening step to 10 minutes and anchor it right after a quest you already finish reliably.`;
+  }
+
+  if (topObstacle && topObstacle.count >= 2) {
+    if (resolvedLang === "vi") {
+      const obstacleCopy: Record<ObstacleBucketKey, string> = {
+        screens: `Màn hình và điện thoại đã làm gián đoạn đà tiến của bạn trong ${topObstacle.count} ngày gần đây. Ngày mai, hãy đặt điện thoại sang phòng khác trong 30 phút đầu của nhiệm vụ quan trọng nhất.`,
+        fatigue: `Tình trạng mệt mỏi hoặc thức khuya đã lặp lại trong ${topObstacle.count} ngày gần đây và kéo tụt nhịp hoàn thành nhiệm vụ. Ngày mai, hãy chốt một nhiệm vụ cốt lõi trước khi năng lượng giảm vào buổi tối và cố định giờ tắt màn hình sớm hơn 30 phút.`,
+        procrastination: `Sự chần chừ hoặc quá tải khi bắt đầu đã xuất hiện trong ${topObstacle.count} ngày gần đây. Ngày mai, hãy tách nhiệm vụ khó nhất thành một bước đầu 10 phút thật rõ ràng trước khi bấm giờ.`,
+        schedule: `Lịch trình bận rộn và các việc phát sinh đã lặp lại trong ${topObstacle.count} ngày gần đây. Ngày mai, hãy khóa cứng một khung 25 phút không thể dời trên lịch cho nhiệm vụ ưu tiên số một.`,
+      };
+      return obstacleCopy[topObstacle.key];
+    }
+    const obstacleCopy: Record<ObstacleBucketKey, string> = {
+      screens: `Phone or screen distractions showed up in ${topObstacle.count} of your last ${totalDays} check-ins. Tomorrow, leave your phone in another room for the first 30 minutes of your top quest.`,
+      fatigue: `Low energy or late nights showed up in ${topObstacle.count} of your last ${totalDays} check-ins. Tomorrow, knock out one core quest earlier in the day and set a firm 30-minute earlier wind-down cutoff.`,
+      procrastination: `Start-up resistance or overthinking appeared in ${topObstacle.count} of your last ${totalDays} check-ins. Tomorrow, define a single 10-minute opening step for your hardest quest before starting the timer.`,
+      schedule: `Packed schedules or unexpected commitments disrupted ${topObstacle.count} of your last ${totalDays} days. Tomorrow, block one protected 25-minute slot on your calendar for your highest-priority quest.`,
+    };
+    return obstacleCopy[topObstacle.key];
+  }
+
+  if (hasTimeCluster) {
+    const totalMissedRecent =
+      history.reduce((sum, d) => sum + d.missedCount, 0) + params.missedCount;
+    if (resolvedLang === "vi") {
+      const clusterCopy: Record<TimeBucketKey, string> = {
+        morning:
+          totalMissedRecent > 0
+            ? `Trong ${totalDays} ngày qua, ${topTimePct}% nhiệm vụ hoàn thành của bạn rơi vào buổi sáng (5h–11h), còn các việc để sang cuối ngày dễ bị chững lại. Ngày mai, hãy đưa nhiệm vụ khó nhất lên trước 11h trưa.`
+            : `Trong ${totalDays} ngày qua, ${topTimePct}% nhiệm vụ của bạn được chốt gọn vào buổi sáng (5h–11h)—đó rõ ràng là khung giờ tập trung mạnh nhất của bạn. Ngày mai, tiếp tục bảo vệ khung sáng đó cho nhiệm vụ cốt lõi trước khi mở tin nhắn.`,
+        afternoon: `Trong ${totalDays} ngày qua, ${topTimePct}% nhiệm vụ hoàn thành của bạn tập trung vào buổi chiều (12h–17h). Ngày mai, hãy giữ nguyên khung giờ vàng buổi chiều này cho nhiệm vụ đòi hỏi tập trung sâu nhất.`,
+        evening:
+          totalMissedRecent > 0
+            ? `Trong ${totalDays} ngày qua, ${topTimePct}% nhiệm vụ của bạn chỉ được hoàn thành vào buổi tối (18h–23h), khiến lịch cuối ngày dễ bị dồn. Ngày mai, hãy đẩy sớm một nhiệm vụ ngắn lên trước 12h để giảm áp lực buổi tối.`
+            : `Trong ${totalDays} ngày qua, ${topTimePct}% nhiệm vụ hoàn thành của bạn rơi vào buổi tối (18h–23h). Ngày mai, hãy chuẩn bị sẵn không gian làm việc từ trước 18h để bước vào phiên tập trung nhanh hơn.`,
+        lateNight: `Trong ${totalDays} ngày qua, ${topTimePct}% nhiệm vụ hoàn thành của bạn diễn ra vào khuya muộn (0h–4h), dễ làm bào mòn sức bền cho hôm sau. Ngày mai, hãy kéo sớm ít nhất một nhiệm vụ cốt lõi lên trước 21h để bảo vệ giấc ngủ.`,
+      };
+      return clusterCopy[topTimeBucket[0]];
+    }
+    const clusterCopy: Record<TimeBucketKey, string> = {
+      morning:
+        totalMissedRecent > 0
+          ? `Over the last ${totalDays} days, ${topTimePct}% of your finished quests landed in the morning (5–11 AM), while work left for later tends to stall. Tomorrow, place your hardest quest inside that pre-noon window.`
+          : `Over the last ${totalDays} days, ${topTimePct}% of your finished quests landed in the morning (5–11 AM)—clearly your sharpest execution window. Tomorrow, protect that morning slot for your highest-leverage quest before checking messages.`,
+      afternoon: `Over the last ${totalDays} days, ${topTimePct}% of your finished quests clustered in the afternoon (12–5 PM). Tomorrow, reserve that afternoon window for your heaviest focus block instead of routine admin.`,
+      evening:
+        totalMissedRecent > 0
+          ? `Over the last ${totalDays} days, ${topTimePct}% of your finished quests happened in the evening (6–11 PM), leaving little margin when nights get busy. Tomorrow, pull one quick quest before noon to take pressure off your evening.`
+          : `Over the last ${totalDays} days, ${topTimePct}% of your finished quests happened in the evening (6–11 PM). Tomorrow, stage your workspace before 6 PM so you drop straight into that evening rhythm.`,
+      lateNight: `Over the last ${totalDays} days, ${topTimePct}% of your finished quests happened late at night (12–4 AM), which quietly drains next-day energy. Tomorrow, pull at least one core quest before 9 PM so you protect your sleep.`,
+    };
+    return clusterCopy[topTimeBucket[0]];
+  }
+
+  // Fallback grounded multi-day observation (completion & discipline consistency, no generic cheerleading)
+  const consistentPrior = history.filter(
+    (d) => d.status === "disciplined" || d.status === "inn_rest"
+  ).length;
+  const consistentTotal =
+    consistentPrior +
+    (params.dayStatus === "disciplined" || params.dayStatus === "inn_rest" ? 1 : 0);
+  const ratings = [
+    ...history.map((d) => d.disciplineRating),
+    ...(typeof params.disciplineRating === "number" ? [params.disciplineRating] : []),
+  ];
+  const avgRating =
+    ratings.length > 0
+      ? (ratings.reduce((sum, r) => sum + r, 0) / ratings.length).toFixed(1)
+      : "3.0";
+
+  if (resolvedLang === "vi") {
+    if (params.dayStatus === "inn_rest") {
+      return `Bạn đang giữ nhịp ổn định ${consistentTotal}/${totalDays} ngày gần đây (kỷ luật trung bình ${avgRating}/5) và tối nay là ngày nghỉ có kế hoạch. Hãy nghỉ ngơi trọn vẹn để sáng mai mở đầu bằng nhiệm vụ ngắn nhất lấy đà ngay.`;
+    }
+    return `Trong ${totalDays} ngày gần đây, bạn giữ vững kỷ luật ${consistentTotal}/${totalDays} ngày với mức tự đánh giá trung bình ${avgRating}/5. Ngày mai, hãy chọn sẵn giờ bắt đầu cố định cho nhiệm vụ đầu tiên ngay từ sáng để giảm do dự.`;
+  }
+  if (params.dayStatus === "inn_rest") {
+    return `You have stayed consistent on ${consistentTotal} of the last ${totalDays} days (average discipline ${avgRating}/5), and tonight is a planned rest. Recharge fully tonight and open tomorrow with your quickest quest to restart momentum cleanly.`;
+  }
+  return `Across the last ${totalDays} days, you held your rhythm on ${consistentTotal} of ${totalDays} days with an average discipline rating of ${avgRating}/5. Tomorrow, lock in one fixed start time for your first quest so execution does not depend on mood.`;
+}
+
 export function generateFallbackCampfireVerdict(
   params: {
     archetypeClass: string;
@@ -2662,11 +2928,30 @@ export function generateFallbackCampfireVerdict(
     completedCount: number;
     missedCount: number;
     streak: number;
+    winNote?: string;
+    obstacleNote?: string;
+    disciplineRating?: number;
+    recentHistory?: RecentHistoryDay[];
     language?: Language;
   },
   lang?: Language
 ): string {
   const resolvedLang: Language = lang ?? params.language ?? "en";
+
+  if (params.recentHistory && params.recentHistory.length >= 2) {
+    return buildBehavioralObservationVerdict(
+      {
+        dayStatus: params.dayStatus,
+        completedCount: params.completedCount,
+        missedCount: params.missedCount,
+        streak: params.streak,
+        obstacleNote: params.obstacleNote,
+        disciplineRating: params.disciplineRating,
+        recentHistory: params.recentHistory,
+      },
+      resolvedLang
+    );
+  }
 
   if (resolvedLang === "vi") {
     if (params.dayStatus === "inn_rest") {

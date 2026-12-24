@@ -14,12 +14,69 @@ import {
   Sparkles,
   TrendingUp,
 } from "lucide-react";
-import { getLocalDateKey, getSkillStatus, type JudgmentSummary } from "@/lib/engine";
+import {
+  getLocalDateKey,
+  getSkillStatus,
+  type CharacterState,
+  type JudgmentSummary,
+} from "@/lib/engine";
+import type { RecentHistoryDay } from "@/lib/ai/schemas";
 import { useGame } from "@/components/providers/GameProvider";
 import { useLanguage } from "@/components/providers/PreferencesProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { UpgradeInsightCard } from "@/components/calibration/UpgradeInsightCard";
+
+function buildRecentHistoryPayload(
+  state: CharacterState,
+  todayKey: string = getLocalDateKey()
+): RecentHistoryDay[] {
+  const priorLogs = [...state.dailyLogs]
+    .filter((log) => /^\d{4}-\d{2}-\d{2}$/.test(log.dayKey) && log.dayKey < todayKey)
+    .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
+    .slice(-6);
+
+  if (priorLogs.length === 0) return [];
+
+  const completedHoursByDay = new Map<string, number[]>();
+  for (const quest of state.quests) {
+    if (quest.status !== "completed" || !quest.completedAt) continue;
+    const completedDate = new Date(quest.completedAt);
+    if (Number.isNaN(completedDate.getTime())) continue;
+    const localDayKey = getLocalDateKey(completedDate);
+    const hours = completedHoursByDay.get(localDayKey) ?? [];
+    if (hours.length < 20) {
+      hours.push(completedDate.getHours());
+      completedHoursByDay.set(localDayKey, hours);
+    }
+  }
+
+  return priorLogs.map((log) => {
+    const completedHoursLocal = completedHoursByDay.get(log.dayKey);
+    const skippedQuestTitles = state.quests
+      .filter((q) => q.dueDate === log.dayKey && q.status !== "completed")
+      .map((q) => q.title.trim().slice(0, 160))
+      .filter(Boolean)
+      .slice(0, 10);
+
+    const trimmedWin = log.winNote?.trim().slice(0, 400);
+    const trimmedObstacle = log.obstacleNote?.trim().slice(0, 400);
+
+    return {
+      dayKey: log.dayKey,
+      status: log.status,
+      completedCount: Math.max(0, Math.min(20, Math.round(log.completedCount))),
+      missedCount: Math.max(0, Math.min(20, Math.round(log.missedCount))),
+      disciplineRating: Math.max(1, Math.min(5, Math.round(log.disciplineRating))),
+      ...(trimmedWin ? { winNote: trimmedWin } : {}),
+      ...(trimmedObstacle ? { obstacleNote: trimmedObstacle } : {}),
+      ...(completedHoursLocal && completedHoursLocal.length > 0
+        ? { completedHoursLocal }
+        : {}),
+      ...(skippedQuestTitles.length > 0 ? { skippedQuestTitles } : {}),
+    };
+  });
+}
 
 const MidnightCountdown = React.memo(function MidnightCountdown() {
   const [label, setLabel] = useState("--:--:--");
@@ -107,6 +164,8 @@ function CampfireContent() {
       | { title: string; description: string; skillId?: string }
       | undefined;
 
+    const recentHistory = buildRecentHistoryPayload(state, todayKey);
+
     const verdictPromise = fetch("/api/ai/campfire-verdict", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -127,6 +186,7 @@ function CampfireContent() {
             : projectedStatus === "inn_rest"
             ? state.disciplinedStreak
             : 0,
+        ...(recentHistory.length > 0 ? { recentHistory } : {}),
         language: lang,
       }),
     }).then(async (res) => {
