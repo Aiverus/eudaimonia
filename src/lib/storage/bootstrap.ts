@@ -7,10 +7,14 @@ import {
   spawnDailyQuestsForDay,
   type CharacterState,
   type ComfortBoundaries,
+  type DailyQuestTemplate,
   type MilestoneTier,
+  type PlanTier,
+  type PsychProfile,
   type Quest,
   type RealityCalibration,
   type Skill,
+  type WorkingStyleProfile,
 } from "@/lib/engine";
 import type { ForgedBuild } from "@/lib/ai/schemas";
 import { generateFallbackBuild } from "@/lib/ai/fallback";
@@ -26,6 +30,9 @@ export function buildCharacterFromForge(
     forged: ForgedBuild;
     mode?: "guest" | "cloud";
     calibration?: Partial<RealityCalibration>;
+    workingStyleProfile?: WorkingStyleProfile;
+    planTier?: PlanTier;
+    psychProfile?: PsychProfile;
     lang?: Language;
   },
   calibrationOverride?: Partial<RealityCalibration>
@@ -161,6 +168,11 @@ export function buildCharacterFromForge(
     archetypeBio: params.forged.archetypeBio,
     comfortBoundaries: params.comfortBoundaries,
     realityCalibration,
+    ...(params.planTier ? { planTier: params.planTier } : {}),
+    ...(params.workingStyleProfile
+      ? { workingStyleProfile: params.workingStyleProfile }
+      : {}),
+    ...(params.psychProfile ? { psychProfile: params.psychProfile } : {}),
     recentQuestIds: {},
     rerollsUsedByDay: {},
     innRestTokens: 1, // Start with 1 emergency token earned at onboarding
@@ -195,10 +207,29 @@ export function buildCharacterFromForge(
   // Seed initial Day 1 rotated daily quests with servesGoal, mechanic, tier, estimatedMinutes, promptHint
   const spawned = spawnDailyQuestsForDay(draftState, todayKey, nowIso, lang);
 
+  // Propagate optional questRole from dailyTemplates onto spawned Day 1 quests
+  const roleByTemplateId = new Map<string, DailyQuestTemplate["questRole"]>();
+  const roleBySkillId = new Map<string, DailyQuestTemplate["questRole"]>();
+  for (const tpl of draftState.dailyTemplates) {
+    const role = (tpl as DailyQuestTemplate).questRole;
+    if (!role) continue;
+    roleByTemplateId.set(tpl.id, role);
+    if (!roleBySkillId.has(tpl.skillId)) {
+      roleBySkillId.set(tpl.skillId, role);
+    }
+  }
+
+  const spawnedQuestsWithRoles: Quest[] = spawned.quests.map((q) => {
+    const questRole =
+      (q.templateId ? roleByTemplateId.get(q.templateId) : undefined) ??
+      roleBySkillId.get(q.skillId);
+    return questRole ? { ...q, questRole } : q;
+  });
+
   return {
     ...draftState,
     recentQuestIds: spawned.recentQuestIds,
-    quests: [...spawned.quests, ...draftState.quests],
+    quests: [...spawnedQuestsWithRoles, ...draftState.quests],
   };
 }
 

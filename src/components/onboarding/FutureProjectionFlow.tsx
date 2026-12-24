@@ -22,10 +22,13 @@ import {
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
-import type {
-  BaselineLevel,
-  ComfortBoundaries,
-  RealityCalibration,
+import {
+  WORKING_STYLE_SCENARIOS,
+  buildWorkingStyleProfile,
+  type BaselineLevel,
+  type ComfortBoundaries,
+  type RealityCalibration,
+  type WorkingStyleAnswers,
 } from "@/lib/engine";
 import type { ForgedBuild } from "@/lib/ai/schemas";
 import type { Dictionary, Language } from "@/lib/i18n";
@@ -162,6 +165,25 @@ export function FutureProjectionFlow({
   const [forged, setForged] = useState<ForgedBuild | null>(null);
   const [providerUsed, setProviderUsed] = useState("fallback");
   const [error, setError] = useState<string | null>(null);
+  const [workingStyleAnswers, setWorkingStyleAnswers] = useState<WorkingStyleAnswers>({
+    stalledProject: "prototype_fast",
+    learningStyle: "build_and_break",
+    pressureRecharge: "solo_quiet",
+  });
+
+  const workingStyleProfile = useMemo(
+    () => buildWorkingStyleProfile(workingStyleAnswers, lang),
+    [workingStyleAnswers, lang]
+  );
+
+  const operatingStyleDetail = useMemo(
+    () =>
+      workingStyleProfile.summary.replace(
+        /^(Operating style:|Phong cách vận hành:)\s*/i,
+        ""
+      ),
+    [workingStyleProfile.summary]
+  );
 
   const selectedPath = useMemo(
     () => lifePaths.find((p) => p.id === selectedPathId) ?? null,
@@ -277,6 +299,7 @@ export function FutureProjectionFlow({
     });
 
     try {
+      const profileForForge = buildWorkingStyleProfile(workingStyleAnswers, lang);
       const res = await fetch("/api/ai/forge-build", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -286,6 +309,7 @@ export function FutureProjectionFlow({
           currentBaseline: baseline,
           day1Oath: oath,
           comfortBoundaries: boundaries,
+          workingStyleProfile: profileForForge,
           language: lang,
         }),
       });
@@ -338,6 +362,7 @@ export function FutureProjectionFlow({
       constraints: calibrationConstraint.trim() || boundaries.exclusions.trim(),
       target90DayOutcome: target90DayOutcome.trim(),
     };
+    const profileForCharacter = buildWorkingStyleProfile(workingStyleAnswers, lang);
     const character = buildCharacterFromForge(
       {
         displayName: displayName.trim(),
@@ -348,6 +373,8 @@ export function FutureProjectionFlow({
         forged,
         mode: "guest",
         calibration,
+        workingStyleProfile: profileForCharacter,
+        lang,
       },
       calibration
     );
@@ -627,6 +654,88 @@ export function FutureProjectionFlow({
                     />
                   </div>
                 )}
+              </div>
+
+              {/* Working-Style Lens: 3 Fast Single-Tap Scenarios (Free for Everyone) */}
+              <div className="space-y-4 rounded-xl border border-tavern-border bg-tavern-bg p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-parchment">
+                      <Compass className="h-3.5 w-3.5 text-amber-lantern" />
+                      {lang === "vi" ? "Phong cách làm việc của bạn" : "How you work best"}
+                    </span>
+                    <p className="mt-0.5 text-[11px] text-ash">
+                      {lang === "vi"
+                        ? "3 lựa chọn nhanh để tách biệt đích đến 5 năm với cách thực thi phù hợp nhất với bạn."
+                        : "3 quick taps so your daily actions fit how you actually operate."}
+                    </p>
+                  </div>
+                  <span className="font-mono-num rounded-full border border-tavern-border bg-tavern-surface px-2.5 py-0.5 text-[10px] font-medium text-ash">
+                    {lang === "vi" ? "~10 giây" : "~10 sec"}
+                  </span>
+                </div>
+
+                <div className="space-y-3.5">
+                  {WORKING_STYLE_SCENARIOS.map((scenario, scenarioIdx) => {
+                    const selectedVal = workingStyleAnswers[scenario.key];
+                    return (
+                      <div key={scenario.key} className="space-y-2">
+                        <p className="text-xs font-medium text-parchment/95">
+                          <span className="font-mono-num mr-1.5 text-amber-lantern">
+                            {scenarioIdx + 1}.
+                          </span>
+                          {lang === "vi" ? scenario.promptVi : scenario.promptEn}
+                        </p>
+                        <div className="grid gap-2 sm:grid-cols-3">
+                          {scenario.options.map((opt) => {
+                            const active = selectedVal === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() =>
+                                  setWorkingStyleAnswers(
+                                    (prev) =>
+                                      ({
+                                        ...prev,
+                                        [scenario.key]: opt.value,
+                                      }) as WorkingStyleAnswers
+                                  )
+                                }
+                                className={`flex flex-col justify-between rounded-xl border p-3 text-left transition-colors ${
+                                  active
+                                    ? "border-amber-lantern/70 bg-amber-lantern/12 text-parchment"
+                                    : "border-tavern-border bg-tavern-surface text-ash hover:border-amber-lantern/35 hover:text-parchment"
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-1.5">
+                                  <span
+                                    className={`text-xs font-semibold leading-snug ${
+                                      active ? "text-parchment" : "text-parchment/90"
+                                    }`}
+                                  >
+                                    {lang === "vi" ? opt.labelVi : opt.labelEn}
+                                  </span>
+                                  {active && (
+                                    <span
+                                      className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-amber-lantern ${amberCtaText}`}
+                                    >
+                                      <Check className="h-2.5 w-2.5 stroke-[3]" />
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-1.5 text-[11px] leading-snug text-ash">
+                                  {lang === "vi" ? opt.detailVi : opt.detailEn}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               {error && (
@@ -1001,6 +1110,19 @@ export function FutureProjectionFlow({
                   })}
                 </p>
               </div>
+            </div>
+
+            {/* Subtle 1-Line Operating Style Summary (Destination vs. Method) */}
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-tavern-border bg-tavern-bg/75 px-3 py-2 text-xs text-ash">
+              <Compass className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-lantern" />
+              <p className="leading-relaxed">
+                <span className="font-medium text-parchment">
+                  {lang === "vi"
+                    ? "Tùy chỉnh theo cách bạn vận hành:"
+                    : "Tailored to how you work:"}
+                </span>{" "}
+                {operatingStyleDetail}
+              </p>
             </div>
 
             <ul className="mt-4 space-y-2.5">

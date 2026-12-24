@@ -105,7 +105,9 @@ function FiveYearPathContent() {
   }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.location.hash === "#reality-calibration") {
+    if (typeof window === "undefined") return;
+    const hash = window.location.hash;
+    if (hash === "#reality-calibration") {
       setShowCalibration(true);
       const rafId = window.requestAnimationFrame(() => {
         document

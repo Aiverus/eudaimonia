@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { callStructuredLlm, extractJsonObject } from "@/lib/ai/provider";
-import { generateFallbackBuild } from "@/lib/ai/fallback";
+import {
+  generateFallbackBuild,
+  generateFallbackRecalibration,
+} from "@/lib/ai/fallback";
 import {
   ForgedBuildSchema,
+  RecalibratedPathSchema,
+  RecalibratePathRequestSchema,
   sanitizeForgedBuild,
   type ForgedBuild,
 } from "@/lib/ai/schemas";
@@ -18,6 +23,7 @@ import {
 import { POST as forgeBuildPost } from "@/app/api/ai/forge-build/route";
 import { POST as generatePunishmentPost } from "@/app/api/ai/generate-punishment/route";
 import { POST as campfireVerdictPost } from "@/app/api/ai/campfire-verdict/route";
+import { POST as recalibratePathPost } from "@/app/api/ai/recalibrate-path/route";
 
 describe("extractJsonObject", () => {
   it("parses raw JSON directly", () => {
@@ -466,5 +472,200 @@ describe("AI security utilities & route hardening", () => {
     const punishJson = await punishRes.json();
     expect(punishJson.provider).toBe("fallback");
     expect(isSafePunishmentText(punishJson.punishment.description)).toBe(true);
+  });
+});
+
+describe("Phase 1 Psych Calibration & 80/20 Mentor Engine", () => {
+  const originalEnv = { ...process.env };
+
+  const sampleWorkingStyle = {
+    stalledProject: "prototype_fast" as const,
+    learningStyle: "build_and_break" as const,
+    pressureRecharge: "physical_reset" as const,
+    summary: "Fast prototyper who learns by building and recharges with movement.",
+  };
+
+  const samplePsychProfile = {
+    viaTop5: ["curiosity", "creativity", "perseverance", "judgment", "honesty"],
+    miniIpip: {
+      means: {
+        extraversion: 3.0,
+        agreeableness: 4.2,
+        conscientiousness: 3.1,
+        emotionalStability: 3.5,
+        intellect: 4.6,
+      },
+      normalized: {
+        extraversion: 50,
+        agreeableness: 80,
+        conscientiousness: 53,
+        emotionalStability: 63,
+        intellect: 90,
+      },
+    },
+    coreStrengthsSummary: ["Curiosity-driven building", "Creative problem solving"],
+    growthEdgeSummary: "Making decisive calls without over-consulting",
+  };
+
+  beforeEach(() => {
+    resetRateLimits();
+    vi.restoreAllMocks();
+    process.env = { ...originalEnv };
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+    vi.unstubAllGlobals();
+  });
+
+  it("tailors generateFallbackBuild with workingStyleProfile and Pro 80/20 psychProfile", () => {
+    const buildEn = generateFallbackBuild(
+      "Build a software startup",
+      "Coding daily",
+      "en",
+      {
+        workingStyleProfile: sampleWorkingStyle,
+        psychProfile: samplePsychProfile,
+        planTier: "pro",
+      }
+    );
+    expect(ForgedBuildSchema.safeParse(buildEn).success).toBe(true);
+    const roles = buildEn.dailyTemplates.map((t) => t.questRole);
+    expect(roles.filter((r) => r === "strength_core").length).toBeGreaterThanOrEqual(2);
+    expect(roles.filter((r) => r === "growth_edge").length).toBe(1);
+    expect(buildEn.dailyTemplates[0].description).toContain("prototype");
+
+    const buildVi = generateFallbackBuild(
+      "Xây dựng phần mềm AI hữu ích",
+      "Lập trình mỗi ngày",
+      "vi",
+      {
+        workingStyleProfile: sampleWorkingStyle,
+        psychProfile: samplePsychProfile,
+        planTier: "pro",
+      }
+    );
+    expect(ForgedBuildSchema.safeParse(buildVi).success).toBe(true);
+    expect(buildVi.dailyTemplates.some((t) => t.questRole === "growth_edge")).toBe(true);
+  });
+
+  it("generates valid EN and VI 80/20 fallback recalibrations", () => {
+    const baseInput = {
+      vision5Yr: "Ship independent AI tools that help students focus.",
+      currentBaseline: "Building side projects 1 hour daily.",
+      activeChapterIndex: 2,
+      activeChapterTitle: "Technical Depth",
+      skills: [
+        { id: "skill_systems", name: "Systems Craft", primaryAttribute: "craft" as const },
+        { id: "skill_study", name: "Deep Study", primaryAttribute: "intellect" as const },
+        { id: "skill_voice", name: "Public Demos", primaryAttribute: "charisma" as const },
+      ],
+      workingStyleProfile: sampleWorkingStyle,
+      psychProfile: samplePsychProfile,
+      language: "en" as const,
+    };
+
+    expect(RecalibratePathRequestSchema.safeParse(baseInput).success).toBe(true);
+
+    const recalEn = generateFallbackRecalibration(baseInput);
+    expect(RecalibratedPathSchema.safeParse(recalEn).success).toBe(true);
+    expect(recalEn.dailyTemplates.filter((d) => d.questRole === "strength_core")).toHaveLength(3);
+    expect(recalEn.dailyTemplates.filter((d) => d.questRole === "growth_edge")).toHaveLength(1);
+    expect(recalEn.dailyTemplates.every((d) => d.chapterIndex === 2)).toBe(true);
+    expect(recalEn.dailyTemplates.every((d) => /^\d+m\s/.test(d.title))).toBe(true);
+
+    const recalVi = generateFallbackRecalibration({ ...baseInput, language: "vi" });
+    expect(RecalibratedPathSchema.safeParse(recalVi).success).toBe(true);
+    expect(recalVi.dailyTemplates.every((d) => /^\d+p\s/.test(d.title))).toBe(true);
+  });
+
+  it("injects working_style_profile and psych_profile into forge-build prompt for Pro", async () => {
+    process.env.GEMINI_API_KEY = "AIza-test-key";
+    const validBuild = generateFallbackBuild("Build a software startup", "Beginner coder", "en", {
+      workingStyleProfile: sampleWorkingStyle,
+      psychProfile: samplePsychProfile,
+      planTier: "pro",
+    });
+
+    const fetchForge = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: JSON.stringify(validBuild) }] } }],
+        }),
+        { status: 200 }
+      )
+    );
+    vi.stubGlobal("fetch", fetchForge);
+
+    const req = new Request("http://localhost:3000/api/ai/forge-build", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        displayName: "Ari",
+        vision5Yr: "Become a calm, disciplined systems engineer shipping useful tools.",
+        currentBaseline: "Coding 30 minutes a day.",
+        day1Oath: "I will honor my daily focus block.",
+        comfortBoundaries: {
+          physical: true,
+          social: true,
+          focus: true,
+          intensity: "demanding",
+          exclusions: "",
+        },
+        planTier: "pro",
+        workingStyleProfile: sampleWorkingStyle,
+        psychProfile: samplePsychProfile,
+        language: "en",
+      }),
+    });
+
+    const res = await forgeBuildPost(req);
+    expect(res.status).toBe(200);
+    const body = JSON.parse(fetchForge.mock.calls[0][1].body as string);
+    const sysText = body.systemInstruction.parts[0].text as string;
+    const usrText = body.contents[0].parts[0].text as string;
+    expect(sysText).toContain("80/20 MENTOR ENGINE");
+    expect(usrText).toContain("<working_style_profile>");
+    expect(usrText).toContain("<psych_profile>");
+  });
+
+  it("handles recalibrate-path fallback, validation, and origin checks", async () => {
+    const badOriginReq = new Request("http://localhost:3000/api/ai/recalibrate-path", {
+      method: "POST",
+      headers: { origin: "https://evil.example", host: "localhost:3000" },
+    });
+    expect((await recalibratePathPost(badOriginReq)).status).toBe(403);
+
+    const badJsonReq = new Request("http://localhost:3000/api/ai/recalibrate-path", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{invalid",
+    });
+    expect((await recalibratePathPost(badJsonReq)).status).toBe(400);
+
+    const validReq = new Request("http://localhost:3000/api/ai/recalibrate-path", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        vision5Yr: "Ship independent AI tools that help students focus.",
+        activeChapterIndex: 1,
+        activeChapterTitle: "Core Building Habits",
+        skills: [
+          { id: "skill_systems", name: "Systems Craft", primaryAttribute: "craft" },
+          { id: "skill_voice", name: "Public Demos", primaryAttribute: "charisma" },
+        ],
+        workingStyleProfile: sampleWorkingStyle,
+        psychProfile: samplePsychProfile,
+        language: "en",
+      }),
+    });
+
+    const res = await recalibratePathPost(validReq);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.provider).toBe("fallback");
+    expect(RecalibratedPathSchema.safeParse(json.path).success).toBe(true);
   });
 });

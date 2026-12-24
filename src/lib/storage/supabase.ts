@@ -1,5 +1,10 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { CharacterState } from "@/lib/engine";
+import type {
+  CharacterState,
+  PlanTier,
+  PsychProfile,
+  WorkingStyleProfile,
+} from "@/lib/engine";
 import type {
   LoadStateResult,
   StorageAdapter,
@@ -378,28 +383,75 @@ export class SupabaseCloudAdapter implements StorageAdapter {
         return { status: "error", error: "No authenticated cloud user." };
       }
 
-      const { data, error } = await client
+      let row: {
+        state_json: unknown;
+        plan_tier?: unknown;
+        working_style_profile?: unknown;
+        psych_profile?: unknown;
+      } | null = null;
+
+      const primaryRes = await client
         .from("character_states")
-        .select("state_json")
+        .select("state_json, plan_tier, working_style_profile, psych_profile")
         .eq("user_id", user.id)
         .maybeSingle();
 
-      if (error) {
-        return {
-          status: "error",
-          error: error.message || "Failed to load character state from cloud.",
-        };
+      if (primaryRes.error) {
+        const isMissingColumn =
+          primaryRes.error.code === "42703" ||
+          /column .* does not exist/i.test(primaryRes.error.message ?? "");
+        if (!isMissingColumn) {
+          return {
+            status: "error",
+            error:
+              primaryRes.error.message ||
+              "Failed to load character state from cloud.",
+          };
+        }
+        const fallbackRes = await client
+          .from("character_states")
+          .select("state_json")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (fallbackRes.error) {
+          return {
+            status: "error",
+            error:
+              fallbackRes.error.message ||
+              "Failed to load character state from cloud.",
+          };
+        }
+        row = fallbackRes.data;
+      } else {
+        row = primaryRes.data;
       }
-      if (!data) {
+
+      if (!row) {
         return { status: "empty" };
       }
-      if (!isValidCharacterState(data.state_json)) {
+      if (!isValidCharacterState(row.state_json)) {
         return {
           status: "error",
           error: "Cloud character state is corrupted or invalid.",
         };
       }
-      return { status: "ok", state: data.state_json, ownerUserId: user.id };
+
+      const hydratedState: CharacterState = { ...row.state_json };
+      if (row.plan_tier === "free" || row.plan_tier === "pro") {
+        hydratedState.planTier = row.plan_tier as PlanTier;
+      }
+      if (
+        row.working_style_profile &&
+        typeof row.working_style_profile === "object"
+      ) {
+        hydratedState.workingStyleProfile =
+          row.working_style_profile as WorkingStyleProfile;
+      }
+      if (row.psych_profile && typeof row.psych_profile === "object") {
+        hydratedState.psychProfile = row.psych_profile as PsychProfile;
+      }
+
+      return { status: "ok", state: hydratedState, ownerUserId: user.id };
     } catch (err) {
       return {
         status: "error",
@@ -431,20 +483,44 @@ export class SupabaseCloudAdapter implements StorageAdapter {
         return { ok: false, error: "No authenticated cloud user." };
       }
 
+      const baseRow = {
+        user_id: user.id,
+        display_name: state.displayName,
+        archetype_class: state.archetypeClass,
+        current_day_key: state.currentDayKey,
+        punishment_locked: state.punishmentLocked,
+        disciplined_streak: state.disciplinedStreak,
+        state_json: { ...state, mode: "cloud" },
+        updated_at: new Date().toISOString(),
+      };
+
       const { error } = await client.from("character_states").upsert(
         {
-          user_id: user.id,
-          display_name: state.displayName,
-          archetype_class: state.archetypeClass,
-          current_day_key: state.currentDayKey,
-          punishment_locked: state.punishmentLocked,
-          disciplined_streak: state.disciplinedStreak,
-          state_json: { ...state, mode: "cloud" },
-          updated_at: new Date().toISOString(),
+          ...baseRow,
+          plan_tier: state.planTier ?? "free",
+          working_style_profile: state.workingStyleProfile ?? null,
+          psych_profile: state.psychProfile ?? null,
         },
         { onConflict: "user_id" }
       );
       if (error) {
+        const isMissingColumn =
+          error.code === "42703" ||
+          /column .* does not exist/i.test(error.message ?? "");
+        if (isMissingColumn) {
+          const fallbackSave = await client
+            .from("character_states")
+            .upsert(baseRow, { onConflict: "user_id" });
+          if (fallbackSave.error) {
+            return {
+              ok: false,
+              error:
+                fallbackSave.error.message ||
+                "Failed to save character state to cloud.",
+            };
+          }
+          return { ok: true };
+        }
         return {
           ok: false,
           error: error.message || "Failed to save character state to cloud.",

@@ -1,5 +1,12 @@
 import type { ComfortBoundaries } from "@/lib/engine";
-import type { ForgedBuild, Language } from "./schemas";
+import type {
+  ForgedBuild,
+  Language,
+  PsychProfileInput,
+  RecalibratedPath,
+  RecalibratePathRequest,
+  WorkingStyleProfileInput,
+} from "./schemas";
 
 type PresetId = "software" | "founder" | "research" | "creative" | "fitness";
 
@@ -2254,10 +2261,74 @@ function matchesKeyword(haystack: string, keyword: string): boolean {
   ).test(normalizedHaystack);
 }
 
+function clampText(value: string, maxLen: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  return `${trimmed.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+}
+
+function getWorkingStyleMethodHint(
+  style: WorkingStyleProfileInput,
+  lang: Language
+): { buildHint: string; learnHint: string; rechargeHint: string } {
+  if (lang === "vi") {
+    const buildHint =
+      style.stalledProject === "prototype_fast"
+        ? "Bắt đầu bằng một bản nháp chạy được trong 15 phút đầu trước khi chỉnh sửa chi tiết."
+        : style.stalledProject === "break_into_steps"
+        ? "Chia việc thành 3 bước nhỏ rõ ràng và hoàn thành từng bước theo thứ tự."
+        : "Trao đổi nhanh ý tưởng với một người bạn hoặc nói thành lời để gỡ nút thắt trước khi làm.";
+
+    const learnHint =
+      style.learningStyle === "build_and_break"
+        ? "Học qua thực hành trực tiếp: thử làm, kiểm tra lỗi và sửa ngay trên sản phẩm thật."
+        : style.learningStyle === "structured_study"
+        ? "Đi theo giáo trình có cấu trúc, ghi chú rõ ràng và tự kiểm tra lại kiến thức."
+        : "Tóm tắt lại như thể đang giảng cho người khác hoặc thảo luận cùng nhóm học.";
+
+    const rechargeHint =
+      style.pressureRecharge === "solo_quiet"
+        ? "Giữ không gian yên tĩnh, không thông báo để giữ nhịp bền bỉ."
+        : style.pressureRecharge === "physical_reset"
+        ? "Kết hợp vận động ngắn để giải tỏa áp lực và nạp lại sự tỉnh táo."
+        : "Gắn kết với cộng đồng hoặc bạn đồng hành để duy trì động lực tích cực.";
+
+    return { buildHint, learnHint, rechargeHint };
+  }
+
+  const buildHint =
+    style.stalledProject === "prototype_fast"
+      ? "Start with a rough working prototype in the first 15 minutes before polishing details."
+      : style.stalledProject === "break_into_steps"
+      ? "Break the session into 3 concrete mini-steps and check them off in order."
+      : "Talk the problem through aloud or bounce your plan off a peer before diving in.";
+
+  const learnHint =
+    style.learningStyle === "build_and_break"
+      ? "Learn by building something small, testing where it breaks, and fixing it hands-on."
+      : style.learningStyle === "structured_study"
+      ? "Follow a structured sequence, take clean notes, and test yourself from memory."
+      : "Summarize what you learn as if teaching a peer or discussing it out loud.";
+
+  const rechargeHint =
+    style.pressureRecharge === "solo_quiet"
+      ? "Protect a quiet, notification-free window so you finish with energy intact."
+      : style.pressureRecharge === "physical_reset"
+      ? "Pair this with brief movement to clear stress and reset your focus."
+      : "Share a quick check-in with a peer or community to keep momentum high.";
+
+  return { buildHint, learnHint, rechargeHint };
+}
+
 export function generateFallbackBuild(
   vision5Yr: string,
   currentBaseline: string,
-  lang: Language = "en"
+  lang: Language = "en",
+  options?: {
+    workingStyleProfile?: WorkingStyleProfileInput;
+    psychProfile?: PsychProfileInput;
+    planTier?: "free" | "pro";
+  }
 ): ForgedBuild {
   const haystack = `${vision5Yr} ${currentBaseline}`;
   let bestPreset: ArchetypePreset | null = null;
@@ -2274,17 +2345,241 @@ export function generateFallbackBuild(
     }
   }
 
-  if (lang === "vi") {
-    return structuredClone(
-      bestPreset && bestScore > 0
+  const base = structuredClone(
+    lang === "vi"
+      ? bestPreset && bestScore > 0
         ? VI_PRESET_BUILDS[bestPreset.id]
         : DEFAULT_POLYMATH_BUILD_VI
-    );
+      : bestPreset && bestScore > 0
+      ? bestPreset.build
+      : DEFAULT_POLYMATH_BUILD
+  );
+
+  if (options?.workingStyleProfile) {
+    const hints = getWorkingStyleMethodHint(options.workingStyleProfile, lang);
+    const hintOrder = [hints.buildHint, hints.learnHint, hints.rechargeHint];
+    base.dailyTemplates = base.dailyTemplates.map((tpl, idx) => ({
+      ...tpl,
+      description: clampText(
+        `${tpl.description} ${hintOrder[idx % hintOrder.length]}`,
+        400
+      ),
+    }));
   }
 
-  return structuredClone(
-    bestPreset && bestScore > 0 ? bestPreset.build : DEFAULT_POLYMATH_BUILD
-  );
+  if (options?.planTier === "pro" && options?.psychProfile) {
+    const psych = options.psychProfile;
+    const primaryStrength =
+      psych.coreStrengthsSummary[0] ??
+      psych.viaTop5[0] ??
+      (lang === "vi" ? "điểm mạnh cốt lõi" : "your core strengths");
+    const growthEdge =
+      psych.growthEdgeSummary.trim() ||
+      (lang === "vi"
+        ? "rèn kỹ năng cân bằng để tránh điểm mù"
+        : "building a deliberate counterweight habit");
+
+    const lastIdx = base.dailyTemplates.length - 1;
+    base.dailyTemplates = base.dailyTemplates.map((tpl, idx) => {
+      const isGrowthEdge = idx === lastIdx;
+      const roleNote = isGrowthEdge
+        ? lang === "vi"
+          ? `Góc tăng trưởng (20%): ${growthEdge}.`
+          : `Growth edge (20%): ${growthEdge}.`
+        : lang === "vi"
+        ? `Phát huy điểm mạnh (80%): vận dụng ${primaryStrength}.`
+        : `Core strength (80%): lean into ${primaryStrength}.`;
+
+      return {
+        ...tpl,
+        questRole: isGrowthEdge ? "growth_edge" : "strength_core",
+        description: clampText(`${tpl.description} ${roleNote}`, 400),
+      };
+    });
+  }
+
+  return base;
+}
+
+export function generateFallbackRecalibration(
+  input: RecalibratePathRequest
+): RecalibratedPath {
+  const isVi = input.language === "vi";
+  const skills = input.skills;
+  const s0 = skills[0];
+  const s1 = skills[1] ?? s0;
+  const s2 = skills[2] ?? s0;
+  const sEdge = skills[3] ?? skills[skills.length - 1] ?? s0;
+
+  const strength1 =
+    input.psychProfile.coreStrengthsSummary[0]?.trim() ||
+    input.psychProfile.viaTop5[0]?.trim() ||
+    (isVi ? "điểm mạnh cốt lõi của bạn" : "your core strengths");
+  const strength2 =
+    input.psychProfile.coreStrengthsSummary[1]?.trim() ||
+    input.psychProfile.viaTop5[1]?.trim() ||
+    strength1;
+  const growthEdge =
+    input.psychProfile.growthEdgeSummary.trim() ||
+    (isVi
+      ? "rèn kỹ năng đối trọng để giữ cân bằng và bứt phá"
+      : "practicing a deliberate counterweight habit to close blind spots");
+
+  const styleHints = input.workingStyleProfile
+    ? getWorkingStyleMethodHint(input.workingStyleProfile, input.language)
+    : null;
+
+  const chIdx = input.activeChapterIndex;
+
+  if (isVi) {
+    return {
+      bossTitle: clampText(
+        `Hoàn Thành Cột Mốc ${input.activeChapterTitle} Bằng Điểm Mạnh Cốt Lõi`,
+        160
+      ),
+      bossDescription: clampText(
+        `Chốt một sản phẩm hoặc kết quả thực tế cho chương "${input.activeChapterTitle}" bằng cách phát huy ${strength1}, đồng thời rèn thêm một thói quen đối trọng: ${growthEdge}.`,
+        400
+      ),
+      weeklyChallenge: {
+        title: clampText(`Tổng Kết Tuần 80/20 Cho ${s0.name}`, 160),
+        description: clampText(
+          `Ghi lại 1 kết quả nổi bật đạt được nhờ ${strength1} và 1 lần bạn chủ động luyện góc tăng trưởng (${growthEdge}) trong tuần này.`,
+          400
+        ),
+        skillId: s0.id,
+        xpReward: 115,
+      },
+      dailyTemplates: [
+        {
+          id: "recal_core_1",
+          title: clampText(`45p Tập trung phát huy điểm mạnh với ${s0.name}`, 160),
+          description: clampText(
+            `Dành 45 phút không xao nhãng để đẩy mạnh ${s0.name} theo hướng tận dụng ${strength1}.${styleHints ? ` ${styleHints.buildHint}` : ""}`,
+            400
+          ),
+          skillId: s0.id,
+          xpReward: 55,
+          difficulty: "medium",
+          chapterIndex: chIdx,
+          questRole: "strength_core",
+        },
+        {
+          id: "recal_core_2",
+          title: clampText(`30p Thực hành chuyên sâu ${s1.name}`, 160),
+          description: clampText(
+            `Dành 30 phút rèn ${s1.name} gắn trực tiếp với mục tiêu "${input.activeChapterTitle}", tận dụng lợi thế ${strength2}.${styleHints ? ` ${styleHints.learnHint}` : ""}`,
+            400
+          ),
+          skillId: s1.id,
+          xpReward: 45,
+          difficulty: "medium",
+          chapterIndex: chIdx,
+          questRole: "strength_core",
+        },
+        {
+          id: "recal_core_3",
+          title: clampText(`25p Củng cố nhịp bền vững cho ${s2.name}`, 160),
+          description: clampText(
+            `Hoàn thành một phiên 25 phút gọn gàng cho ${s2.name} để giữ đà tiến đều đặn mỗi ngày.${styleHints ? ` ${styleHints.rechargeHint}` : ""}`,
+            400
+          ),
+          skillId: s2.id,
+          xpReward: 35,
+          difficulty: "easy",
+          chapterIndex: chIdx,
+          questRole: "strength_core",
+        },
+        {
+          id: "recal_edge_1",
+          title: clampText(`20p Rèn góc tăng trưởng cùng ${sEdge.name}`, 160),
+          description: clampText(
+            `Bài tập đối trọng có chủ đích (20%): dành 20 phút thực hành ${sEdge.name} tập trung vào "${growthEdge}" và ghi lại 1 điều rút ra.`,
+            400
+          ),
+          skillId: sEdge.id,
+          xpReward: 45,
+          difficulty: "hard",
+          chapterIndex: chIdx,
+          questRole: "growth_edge",
+        },
+      ],
+    };
+  }
+
+  return {
+    bossTitle: clampText(
+      `Deliver Your ${input.activeChapterTitle} Milestone Using Core Strengths`,
+      160
+    ),
+    bossDescription: clampText(
+      `Ship one concrete, verifiable deliverable for "${input.activeChapterTitle}" by leaning into ${strength1}, while deliberately practicing your growth edge: ${growthEdge}.`,
+      400
+    ),
+    weeklyChallenge: {
+      title: clampText(`80/20 Weekly Review for ${s0.name}`, 160),
+      description: clampText(
+        `Log one concrete win powered by ${strength1} and one deliberate rep on your growth edge (${growthEdge}) this week.`,
+        400
+      ),
+      skillId: s0.id,
+      xpReward: 115,
+    },
+    dailyTemplates: [
+      {
+        id: "recal_core_1",
+        title: clampText(`45m Core-Strength Focus on ${s0.name}`, 160),
+        description: clampText(
+          `Spend 45 distraction-free minutes advancing ${s0.name} by leaning directly into ${strength1}.${styleHints ? ` ${styleHints.buildHint}` : ""}`,
+          400
+        ),
+        skillId: s0.id,
+        xpReward: 55,
+        difficulty: "medium",
+        chapterIndex: chIdx,
+        questRole: "strength_core",
+      },
+      {
+        id: "recal_core_2",
+        title: clampText(`30m Applied Practice in ${s1.name}`, 160),
+        description: clampText(
+          `Spend 30 focused minutes practicing ${s1.name} toward "${input.activeChapterTitle}" using ${strength2}.${styleHints ? ` ${styleHints.learnHint}` : ""}`,
+          400
+        ),
+        skillId: s1.id,
+        xpReward: 45,
+        difficulty: "medium",
+        chapterIndex: chIdx,
+        questRole: "strength_core",
+      },
+      {
+        id: "recal_core_3",
+        title: clampText(`25m Steady Momentum Block for ${s2.name}`, 160),
+        description: clampText(
+          `Complete a clean 25-minute block on ${s2.name} to keep your daily rhythm consistent.${styleHints ? ` ${styleHints.rechargeHint}` : ""}`,
+          400
+        ),
+        skillId: s2.id,
+        xpReward: 35,
+        difficulty: "easy",
+        chapterIndex: chIdx,
+        questRole: "strength_core",
+      },
+      {
+        id: "recal_edge_1",
+        title: clampText(`20m Growth-Edge Rep in ${sEdge.name}`, 160),
+        description: clampText(
+          `Deliberate counterweight practice (20%): spend 20 minutes on ${sEdge.name} targeting "${growthEdge}" and note one concrete takeaway.`,
+          400
+        ),
+        skillId: sEdge.id,
+        xpReward: 45,
+        difficulty: "hard",
+        chapterIndex: chIdx,
+        questRole: "growth_edge",
+      },
+    ],
+  };
 }
 
 export function generateFallbackPunishment(

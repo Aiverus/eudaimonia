@@ -12,12 +12,13 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from "lucide-react";
 import { useGame } from "@/components/providers/GameProvider";
 import { useLanguage, useTheme } from "@/components/providers/PreferencesProvider";
-import { getOverallCharacterLevel } from "@/lib/engine";
+import { getOverallCharacterLevel, type PlanTier } from "@/lib/engine";
 import { TavernCard } from "@/components/ui/TavernCard";
 import { ModalPortal } from "@/components/ui/ModalPortal";
 import { PreferenceControls } from "@/components/ui/PreferenceControls";
@@ -27,7 +28,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { resolvedTheme } = useTheme();
-  const { dict, interpolate } = useLanguage();
+  const { lang, dict, interpolate } = useLanguage();
   const {
     state,
     hydrated,
@@ -38,6 +39,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     justAuthenticatedFromCallback,
     clearAuthCallbackFlag,
     resetCharacter,
+    setPlanTier,
   } = useGame();
 
   const [showAccountModal, setShowAccountModal] = useState(false);
@@ -49,9 +51,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const amberCtaText = isLight ? "text-[#FFFDF9]" : "text-[#14100b]";
 
   const navItems = [
-    { href: "/tavern", label: dict.nav.today, icon: CheckSquare },
-    { href: "/tree", label: dict.nav.fiveYearPath, icon: Compass },
-    { href: "/log", label: dict.nav.insights, icon: Sparkles },
+    { href: "/tavern", label: dict.nav.today, icon: CheckSquare, badge: null as string | null },
+    { href: "/tree", label: dict.nav.fiveYearPath, icon: Compass, badge: null as string | null },
+    { href: "/log", label: dict.nav.insights, icon: Sparkles, badge: null as string | null },
+    { href: "/calibration", label: dict.nav.calibration, icon: SlidersHorizontal, badge: "Pro" },
   ];
 
   useEffect(() => {
@@ -73,6 +76,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setRetryingSync(false);
     }
   }
+
+  const currentPlanTier: PlanTier = state?.planTier ?? "free";
+  const isProPreview = currentPlanTier === "pro";
 
   const accountModal = showAccountModal ? (
     <ModalPortal
@@ -107,6 +113,62 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {state && (
           <>
+            <div className="scroll-divider my-4" />
+
+            {/* Compact Plan Tier Section (Dev/Preview Toggle) */}
+            <div className="rounded-xl border border-tavern-border bg-tavern-bg p-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-parchment">
+                      {lang === "vi" ? "Gói sử dụng" : "Plan Tier"}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                        isProPreview
+                          ? "border-amber-lantern/45 bg-amber-lantern/12 text-amber-lantern"
+                          : "border-tavern-border bg-tavern-surface text-ash"
+                      }`}
+                    >
+                      {isProPreview
+                        ? lang === "vi"
+                          ? "Pro Preview"
+                          : "Pro Preview"
+                        : lang === "vi"
+                          ? "Miễn phí"
+                          : "Free"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-ash">
+                    {isProPreview
+                      ? lang === "vi"
+                        ? "Đã bật Hiệu chỉnh chuyên sâu & tái cân chỉnh 80/20 ở chế độ xem trước."
+                        : "Deep Calibration and 80/20 path recalibration are active in preview."
+                      : lang === "vi"
+                        ? "Bao gồm theo dõi hằng ngày & định hình phong cách làm việc."
+                        : "Includes core daily tracking and working-style calibration."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPlanTier(isProPreview ? "free" : "pro")}
+                  className={`shrink-0 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    isProPreview
+                      ? "border-tavern-border bg-tavern-surface text-ash hover:border-amber-lantern/40 hover:text-parchment"
+                      : "border-amber-lantern/45 bg-amber-lantern/12 text-amber-lantern hover:bg-amber-lantern/20"
+                  }`}
+                >
+                  {isProPreview
+                    ? lang === "vi"
+                      ? "Về bản Miễn phí"
+                      : "Switch to Free"
+                    : lang === "vi"
+                      ? "Bật Pro Preview"
+                      : "Unlock Pro Preview"}
+                </button>
+              </div>
+            </div>
+
             <div className="scroll-divider my-4" />
 
             {confirmingReset ? (
@@ -305,23 +367,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Link>
 
         <nav className="mt-7 flex flex-1 flex-col gap-1">
-          {navItems.map(({ href, label, icon: Icon }) => {
+          {navItems.map(({ href, label, icon: Icon, badge }) => {
             const active =
               pathname === href || (href === "/tavern" && pathname === "/campfire");
             return (
               <Link
                 key={href}
                 href={href}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+                className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                   active
                     ? "bg-parchment/10 text-parchment"
                     : "text-ash hover:bg-parchment/5 hover:text-parchment"
                 }`}
               >
-                <Icon
-                  className={`h-4 w-4 ${active ? "text-amber-lantern" : "text-ash"}`}
-                />
-                {label}
+                <span className="flex items-center gap-3">
+                  <Icon
+                    className={`h-4 w-4 ${active ? "text-amber-lantern" : "text-ash"}`}
+                  />
+                  {label}
+                </span>
+                {badge && (
+                  <span className="rounded-full border border-amber-lantern/35 bg-amber-lantern/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-lantern">
+                    {badge}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -441,8 +510,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom 3-Tab Bar */}
-      <nav className="flex shrink-0 items-center justify-around border-t border-tavern-border bg-tavern-surface px-2 py-2 lg:hidden">
+      {/* Mobile Fixed Bottom 4-Tab Bar */}
+      <nav className="flex shrink-0 items-center justify-around border-t border-tavern-border bg-tavern-surface px-1.5 py-2 lg:hidden">
         {navItems.map(({ href, label, icon: Icon }) => {
           const active =
             pathname === href || (href === "/tavern" && pathname === "/campfire");
@@ -450,7 +519,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={href}
               href={href}
-              className={`flex flex-col items-center gap-1 rounded-lg px-4 py-1 text-[11px] font-medium transition-colors ${
+              className={`flex flex-col items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
                 active ? "text-amber-lantern" : "text-ash hover:text-parchment"
               }`}
             >

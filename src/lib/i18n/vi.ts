@@ -39,6 +39,7 @@ export const vi: Dictionary = {
     today: "Ngày hôm nay",
     fiveYearPath: "Lộ trình 5 năm",
     insights: "Phân tích",
+    calibration: "Hiệu chuẩn",
     campfire: "Lửa trại",
     openToday: "Mở Ngày hôm nay",
     buildYourPath: "Tạo lộ trình của bạn",

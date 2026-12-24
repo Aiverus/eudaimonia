@@ -10,10 +10,13 @@ import React, {
   useState,
 } from "react";
 import {
+  addDaysToDayKey,
   addSideQuest,
   applyCapacityMode,
+  buildServesGoalLabel,
   completeQuest,
   getLocalDateKey,
+  parseMinutesFromTitle,
   reconcileToToday,
   rerollDailyQuest,
   runMidnightJudgment,
@@ -22,10 +25,15 @@ import {
   updateRealityCalibration,
   type CapacityMode,
   type CharacterState,
+  type DailyQuestTemplate,
   type JudgmentSummary,
   type LedgerEvent,
+  type PlanTier,
+  type PsychProfile,
+  type Quest,
   type QuestProofInput,
   type RealityCalibration,
+  type WorkingStyleProfile,
 } from "@/lib/engine";
 import { LocalGuestAdapter } from "@/lib/storage/local-guest";
 import {
@@ -110,6 +118,27 @@ export interface AuthActionResult {
   needsConfirmation?: boolean;
 }
 
+export interface RecalibratedPathPayload {
+  bossTitle: string;
+  bossDescription: string;
+  weeklyChallenge: {
+    title: string;
+    description: string;
+    skillId: string;
+    xpReward: number;
+  };
+  dailyTemplates: Array<{
+    id: string;
+    title: string;
+    description: string;
+    skillId: string;
+    xpReward: number;
+    difficulty: "easy" | "medium" | "hard";
+    chapterIndex: number;
+    questRole?: "strength_core" | "growth_edge";
+  }>;
+}
+
 export interface GameContextValue {
   state: CharacterState | null;
   isTranslatingState: boolean;
@@ -133,6 +162,10 @@ export interface GameContextValue {
   rerollQuest: (questId: string) => { ok: boolean; error?: string };
   updateCalibration: (patch: Partial<RealityCalibration>) => void;
   changeCapacityMode: (mode: CapacityMode) => void;
+  setPlanTier: (tier: PlanTier) => void;
+  saveWorkingStyleProfile: (profile: WorkingStyleProfile) => void;
+  savePsychProfile: (profile: PsychProfile) => void;
+  applyRecalibratedPath: (payload: RecalibratedPathPayload) => void;
   createSideQuest: (input: {
     title: string;
     description: string;
@@ -762,6 +795,221 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [getReconciledCurrent, saveCharacter]
   );
 
+  const setPlanTier = useCallback(
+    (tier: PlanTier) => {
+      const current = getReconciledCurrent();
+      if (!current) return;
+      saveCharacter({
+        ...current,
+        planTier: tier,
+      });
+    },
+    [getReconciledCurrent, saveCharacter]
+  );
+
+  const saveWorkingStyleProfile = useCallback(
+    (profile: WorkingStyleProfile) => {
+      const current = getReconciledCurrent();
+      if (!current) return;
+      saveCharacter({
+        ...current,
+        workingStyleProfile: profile,
+      });
+    },
+    [getReconciledCurrent, saveCharacter]
+  );
+
+  const savePsychProfile = useCallback(
+    (profile: PsychProfile) => {
+      const current = getReconciledCurrent();
+      if (!current) return;
+      saveCharacter({
+        ...current,
+        psychProfile: profile,
+      });
+    },
+    [getReconciledCurrent, saveCharacter]
+  );
+
+  const applyRecalibratedPath = useCallback(
+    (payload: RecalibratedPathPayload) => {
+      const current = getReconciledCurrent();
+      if (!current) return;
+
+      const nowIso = new Date().toISOString();
+      const todayKey = current.currentDayKey;
+      const activeChapterIdx = current.activeChapterIndex;
+      const validSkillIds = new Set(current.skills.map((s) => s.id));
+      const fallbackSkillId =
+        current.skills.find((s) => s.chapterIndex <= activeChapterIdx)?.id ??
+        current.skills[0]?.id ??
+        "";
+
+      const nextBossTitle = payload.bossTitle.trim();
+      const nextBossDescription = payload.bossDescription.trim();
+
+      const updatedChapters = current.chapters.map((ch) =>
+        ch.index === activeChapterIdx && nextBossTitle
+          ? { ...ch, bossTitle: nextBossTitle }
+          : ch
+      );
+
+      const servesGoal = buildServesGoalLabel(
+        { ...current, chapters: updatedChapters },
+        langRef.current
+      );
+
+      // Sanitize incoming daily templates and preserve future-chapter templates
+      const sanitizedNewTemplates: DailyQuestTemplate[] =
+        payload.dailyTemplates.map((tpl, idx) => ({
+          id: tpl.id.trim() || `tpl_recal_${idx + 1}`,
+          title: tpl.title.trim(),
+          description: tpl.description.trim(),
+          skillId: validSkillIds.has(tpl.skillId)
+            ? tpl.skillId
+            : fallbackSkillId,
+          xpReward: tpl.xpReward,
+          difficulty: tpl.difficulty,
+          chapterIndex: tpl.chapterIndex ?? activeChapterIdx,
+          ...(tpl.questRole ? { questRole: tpl.questRole } : {}),
+        }));
+
+      const preservedOtherTemplates = current.dailyTemplates.filter(
+        (t) => t.chapterIndex > activeChapterIdx
+      );
+      const nextDailyTemplates = [
+        ...sanitizedNewTemplates,
+        ...preservedOtherTemplates,
+      ];
+
+      // Update active boss quest & active weekly challenge (preserving completed quests & XP)
+      const weeklySkillId = validSkillIds.has(payload.weeklyChallenge.skillId)
+        ? payload.weeklyChallenge.skillId
+        : fallbackSkillId;
+
+      let updatedActiveWeekly = false;
+      const preservedQuests: Quest[] = [];
+      const completedTodaySkillIds = new Set<string>();
+
+      for (const q of current.quests) {
+        if (
+          q.type === "daily" &&
+          q.dueDate === todayKey &&
+          q.status === "completed"
+        ) {
+          completedTodaySkillIds.add(q.skillId);
+          preservedQuests.push(q);
+          continue;
+        }
+
+        // Drop only pending/locked_in uncompleted daily quests for today so we can refresh them
+        if (
+          q.type === "daily" &&
+          q.dueDate === todayKey &&
+          (q.status === "pending" || q.status === "locked_in")
+        ) {
+          continue;
+        }
+
+        if (
+          q.type === "boss" &&
+          q.chapterIndex === activeChapterIdx &&
+          q.status !== "completed"
+        ) {
+          preservedQuests.push({
+            ...q,
+            title: nextBossTitle || q.title,
+            description: nextBossDescription || q.description,
+            servesGoal,
+          });
+          continue;
+        }
+
+        if (
+          q.type === "weekly" &&
+          !updatedActiveWeekly &&
+          q.status !== "completed" &&
+          q.status !== "missed"
+        ) {
+          updatedActiveWeekly = true;
+          preservedQuests.push({
+            ...q,
+            title: payload.weeklyChallenge.title.trim() || q.title,
+            description:
+              payload.weeklyChallenge.description.trim() || q.description,
+            skillId: weeklySkillId || q.skillId,
+            xpReward: payload.weeklyChallenge.xpReward || q.xpReward,
+            servesGoal,
+          });
+          continue;
+        }
+
+        preservedQuests.push(q);
+      }
+
+      if (!updatedActiveWeekly && payload.weeklyChallenge.title.trim()) {
+        preservedQuests.push({
+          id: `q_week_${todayKey}_recal`,
+          type: "weekly",
+          title: payload.weeklyChallenge.title.trim(),
+          description: payload.weeklyChallenge.description.trim(),
+          skillId: weeklySkillId,
+          xpReward: payload.weeklyChallenge.xpReward,
+          difficulty: "hard",
+          status: "pending",
+          dueDate: addDaysToDayKey(todayKey, 6),
+          chapterIndex: activeChapterIdx,
+          tier: 2,
+          estimatedMinutes: 60,
+          servesGoal,
+          createdAt: nowIso,
+        });
+      }
+
+      // Refresh pending uncompleted daily quests for today (if today isn't closed)
+      const refreshedTodayDailies: Quest[] = [];
+      if (current.closedDayKey !== todayKey) {
+        const usedSkillIds = new Set<string>(completedTodaySkillIds);
+        const dailyStatus: Quest["status"] =
+          current.oathSwornDayKey === todayKey ? "locked_in" : "pending";
+
+        for (const tpl of sanitizedNewTemplates) {
+          if (tpl.chapterIndex > activeChapterIdx) continue;
+          if (usedSkillIds.has(tpl.skillId)) continue;
+          usedSkillIds.add(tpl.skillId);
+
+          const minutes = parseMinutesFromTitle(tpl.title) ?? 25;
+          refreshedTodayDailies.push({
+            id: `q_day_${todayKey}_recal_${tpl.id}`,
+            templateId: tpl.id,
+            type: "daily",
+            title: tpl.title,
+            description: tpl.description,
+            skillId: tpl.skillId,
+            xpReward: tpl.xpReward,
+            difficulty: tpl.difficulty,
+            status: dailyStatus,
+            dueDate: todayKey,
+            chapterIndex: tpl.chapterIndex,
+            estimatedMinutes: minutes,
+            baseEstimatedMinutes: minutes,
+            servesGoal,
+            ...(tpl.questRole ? { questRole: tpl.questRole } : {}),
+            createdAt: nowIso,
+          });
+        }
+      }
+
+      saveCharacter({
+        ...current,
+        chapters: updatedChapters,
+        dailyTemplates: nextDailyTemplates,
+        quests: [...refreshedTodayDailies, ...preservedQuests],
+      });
+    },
+    [getReconciledCurrent, saveCharacter]
+  );
+
   const createSideQuest = useCallback(
     (input: {
       title: string;
@@ -1358,6 +1606,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       rerollQuest,
       updateCalibration,
       changeCapacityMode,
+      setPlanTier,
+      saveWorkingStyleProfile,
+      savePsychProfile,
+      applyRecalibratedPath,
       createSideQuest,
       activateInnRest,
       settleEveningCampfire,
@@ -1389,6 +1641,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       rerollQuest,
       updateCalibration,
       changeCapacityMode,
+      setPlanTier,
+      saveWorkingStyleProfile,
+      savePsychProfile,
+      applyRecalibratedPath,
       createSideQuest,
       activateInnRest,
       settleEveningCampfire,

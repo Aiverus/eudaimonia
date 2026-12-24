@@ -67,6 +67,81 @@ export interface QuestProofInput {
   proofReflection?: string;
 }
 
+export type PlanTier = "free" | "pro";
+
+export type StalledProjectStyle =
+  | "prototype_fast"
+  | "break_into_steps"
+  | "talk_it_out";
+
+export type LearningStyle =
+  | "build_and_break"
+  | "structured_study"
+  | "teach_or_discuss";
+
+export type PressureRechargeStyle =
+  | "solo_quiet"
+  | "physical_reset"
+  | "social_momentum";
+
+export interface WorkingStyleProfile {
+  stalledProject: StalledProjectStyle;
+  learningStyle: LearningStyle;
+  pressureRecharge: PressureRechargeStyle;
+  summary: string;
+  updatedAt: string;
+}
+
+export type ViaStrengthKey =
+  | "creativity"
+  | "curiosity"
+  | "judgment"
+  | "love_of_learning"
+  | "perspective"
+  | "bravery"
+  | "perseverance"
+  | "honesty"
+  | "zest"
+  | "love"
+  | "kindness"
+  | "social_intelligence"
+  | "teamwork"
+  | "fairness"
+  | "leadership"
+  | "forgiveness"
+  | "humility"
+  | "prudence"
+  | "self_regulation"
+  | "appreciation_of_beauty"
+  | "gratitude"
+  | "hope"
+  | "humor"
+  | "spirituality";
+
+export type BigFiveTrait =
+  | "extraversion"
+  | "agreeableness"
+  | "conscientiousness"
+  | "emotionalStability"
+  | "intellect";
+
+export interface MiniIpipScores {
+  means: Record<BigFiveTrait, number>;
+  normalized: Record<BigFiveTrait, number>;
+  responses: Record<number, number>;
+  completedAt: string;
+}
+
+export interface PsychProfile {
+  viaTop5: ViaStrengthKey[];
+  miniIpip?: MiniIpipScores;
+  coreStrengthsSummary: string[];
+  growthEdgeSummary: string;
+  updatedAt: string;
+}
+
+export type QuestRole = "strength_core" | "growth_edge";
+
 export interface DailyQuestTemplate {
   id: string;
   title: string;
@@ -75,6 +150,7 @@ export interface DailyQuestTemplate {
   xpReward: number;
   difficulty: QuestDifficulty;
   chapterIndex: number;
+  questRole?: QuestRole;
 }
 
 export interface Quest {
@@ -106,6 +182,7 @@ export interface Quest {
   proofReflection?: string;
   proofCriteriaMet?: number;
   proofCriteriaTotal?: number;
+  questRole?: QuestRole;
 }
 
 export type ChapterStatus = "locked" | "active" | "completed";
@@ -205,6 +282,9 @@ export interface CharacterState {
   archetypeBio: string;
   comfortBoundaries: ComfortBoundaries;
   realityCalibration?: RealityCalibration;
+  planTier?: PlanTier;
+  workingStyleProfile?: WorkingStyleProfile;
+  psychProfile?: PsychProfile;
   recentQuestIds?: Record<string, RecentQuestEntry[]>;
   rerollsUsedByDay?: Record<string, string[]>;
   innRestTokens: number; // 0..3

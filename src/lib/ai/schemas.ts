@@ -23,6 +23,49 @@ export const AttributeKeySchema = z.enum([
   "charisma",
 ]);
 
+export const PlanTierSchema = z.enum(["free", "pro"]);
+export type PlanTierInput = z.infer<typeof PlanTierSchema>;
+
+export const QuestRoleSchema = z.enum(["strength_core", "growth_edge"]);
+export type QuestRoleInput = z.infer<typeof QuestRoleSchema>;
+
+export const WorkingStyleProfileSchema = z.object({
+  stalledProject: z.enum([
+    "prototype_fast",
+    "break_into_steps",
+    "talk_it_out",
+  ]),
+  learningStyle: z.enum([
+    "build_and_break",
+    "structured_study",
+    "teach_or_discuss",
+  ]),
+  pressureRecharge: z.enum([
+    "solo_quiet",
+    "physical_reset",
+    "social_momentum",
+  ]),
+  summary: z.string().max(600),
+  updatedAt: z.string().max(64).optional(),
+});
+export type WorkingStyleProfileInput = z.infer<
+  typeof WorkingStyleProfileSchema
+>;
+
+export const PsychProfileSchema = z.object({
+  viaTop5: z.array(z.string().min(1).max(80)).max(10),
+  miniIpip: z
+    .object({
+      means: z.record(z.string(), z.number()),
+      normalized: z.record(z.string(), z.number()),
+    })
+    .optional(),
+  coreStrengthsSummary: z.array(z.string().min(1).max(200)).max(10),
+  growthEdgeSummary: z.string().max(400),
+  updatedAt: z.string().max(64).optional(),
+});
+export type PsychProfileInput = z.infer<typeof PsychProfileSchema>;
+
 export const ComfortBoundariesSchema = z.object({
   physical: z.boolean(),
   social: z.boolean(),
@@ -37,6 +80,9 @@ export const ForgeBuildRequestSchema = z.object({
   currentBaseline: z.string().min(5).max(600),
   day1Oath: z.string().min(5).max(300),
   comfortBoundaries: ComfortBoundariesSchema,
+  planTier: PlanTierSchema.optional(),
+  workingStyleProfile: WorkingStyleProfileSchema.optional(),
+  psychProfile: PsychProfileSchema.optional(),
   language: LanguageSchema,
 });
 
@@ -86,6 +132,7 @@ export const ForgedBuildSchema = z.object({
         xpReward: z.number().int().min(20).max(80),
         difficulty: z.enum(["easy", "medium", "hard"]),
         chapterIndex: z.number().int().min(1).max(8).default(1),
+        questRole: QuestRoleSchema.optional(),
       })
     )
     .min(3)
@@ -271,3 +318,110 @@ export const TranslatedStateOverlaySchema = z.object({
 });
 
 export type TranslatedStateOverlay = z.infer<typeof TranslatedStateOverlaySchema>;
+
+export const RecalibratePathRequestSchema = z.object({
+  vision5Yr: z.string().min(10).max(1200),
+  currentBaseline: z.string().max(600).optional(),
+  activeChapterIndex: z.number().int().min(1).max(8),
+  activeChapterTitle: z.string().min(1).max(160),
+  skills: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(80),
+        name: z.string().min(1).max(80),
+        primaryAttribute: AttributeKeySchema,
+      })
+    )
+    .min(1)
+    .max(12),
+  workingStyleProfile: WorkingStyleProfileSchema.optional(),
+  psychProfile: PsychProfileSchema,
+  language: LanguageSchema,
+});
+
+export type RecalibratePathRequest = z.infer<
+  typeof RecalibratePathRequestSchema
+>;
+
+export const RecalibratedPathSchema = z.object({
+  bossTitle: z.string().min(1).max(160),
+  bossDescription: z.string().min(1).max(400),
+  weeklyChallenge: z.object({
+    title: z.string().min(1).max(160),
+    description: z.string().min(1).max(400),
+    skillId: z.string().min(1).max(80),
+    xpReward: z.number().int().min(80).max(160),
+  }),
+  dailyTemplates: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(80),
+        title: z.string().min(1).max(160),
+        description: z.string().min(1).max(400),
+        skillId: z.string().min(1).max(80),
+        xpReward: z.number().int().min(20).max(80),
+        difficulty: z.enum(["easy", "medium", "hard"]),
+        chapterIndex: z.number().int().min(1).max(8).default(1),
+        questRole: QuestRoleSchema,
+      })
+    )
+    .min(3)
+    .max(4),
+});
+
+export type RecalibratedPath = z.infer<typeof RecalibratedPathSchema>;
+
+export function sanitizeRecalibratedPath(
+  data: RecalibratedPath,
+  skills: Array<{ id: string }>,
+  activeChapterIndex: number
+): RecalibratedPath {
+  const validSkillIds = new Set(skills.map((s) => s.id));
+  const fallbackSkillId = skills[0]?.id ?? "skill_core";
+  const safeChapterIndex = Math.max(1, Math.min(8, Math.round(activeChapterIndex)));
+
+  const seenTemplateIds = new Set<string>();
+  const dailyTemplates = data.dailyTemplates.map((d, idx) => {
+    const baseId = (d.id.trim() || `recal_tpl_${idx + 1}`).slice(0, 72);
+    let uniqueId = baseId;
+    let suffix = idx + 1;
+    while (seenTemplateIds.has(uniqueId)) {
+      uniqueId = `${baseId}_${suffix++}`.slice(0, 80);
+    }
+    seenTemplateIds.add(uniqueId);
+    return {
+      ...d,
+      id: uniqueId,
+      chapterIndex: safeChapterIndex,
+      skillId: validSkillIds.has(d.skillId) ? d.skillId : fallbackSkillId,
+    };
+  });
+
+  // Enforce 80/20 Mentor Engine mix: majority strength_core, at least 1 growth_edge
+  const hasGrowthEdge = dailyTemplates.some((d) => d.questRole === "growth_edge");
+  const hasStrengthCore = dailyTemplates.some((d) => d.questRole === "strength_core");
+  if (!hasGrowthEdge && dailyTemplates.length > 0) {
+    dailyTemplates[dailyTemplates.length - 1] = {
+      ...dailyTemplates[dailyTemplates.length - 1],
+      questRole: "growth_edge",
+    };
+  } else if (!hasStrengthCore && dailyTemplates.length > 1) {
+    for (let i = 0; i < dailyTemplates.length - 1; i++) {
+      dailyTemplates[i] = {
+        ...dailyTemplates[i],
+        questRole: "strength_core",
+      };
+    }
+  }
+
+  return {
+    ...data,
+    dailyTemplates,
+    weeklyChallenge: {
+      ...data.weeklyChallenge,
+      skillId: validSkillIds.has(data.weeklyChallenge.skillId)
+        ? data.weeklyChallenge.skillId
+        : fallbackSkillId,
+    },
+  };
+}

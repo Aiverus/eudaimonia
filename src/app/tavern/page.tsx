@@ -969,6 +969,16 @@ function TodayContent() {
 
                   <div className="eu-reveal-meta mt-1 flex flex-wrap items-center gap-2 text-xs text-ash">
                     <span>{skill?.name}</span>
+                    {quest.questRole === "strength_core" && (
+                      <span className="rounded-full border border-amber-lantern/30 bg-amber-lantern/10 px-2 py-0.5 text-[10px] font-medium text-amber-lantern">
+                        {lang === "vi" ? "Thế mạnh cốt lõi" : "Core Strength"}
+                      </span>
+                    )}
+                    {quest.questRole === "growth_edge" && (
+                      <span className="rounded-full border border-verdant/30 bg-verdant/10 px-2 py-0.5 text-[10px] font-medium text-verdant">
+                        {lang === "vi" ? "Điểm bứt phá" : "Growth Edge"}
+                      </span>
+                    )}
                     {alreadyRerolled && !done && (
                       <span className="rounded-full bg-tavern-walnut px-2 py-0.5 text-[10px] text-ash">
                         {dict.tavern.swappedToday}

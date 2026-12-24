@@ -19,6 +19,7 @@ import { useGame } from "@/components/providers/GameProvider";
 import { useLanguage } from "@/components/providers/PreferencesProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { TavernCard } from "@/components/ui/TavernCard";
+import { UpgradeInsightCard } from "@/components/calibration/UpgradeInsightCard";
 
 const MidnightCountdown = React.memo(function MidnightCountdown() {
   const [label, setLabel] = useState("--:--:--");
@@ -566,6 +567,9 @@ function CampfireContent() {
           </TavernCard>
         </form>
       )}
+
+      {/* Day 5+ Contextual Upgrade Moment (Free users with >= 5 logged days) */}
+      <UpgradeInsightCard context="campfire" />
     </div>
   );
 }

@@ -7,10 +7,21 @@ create table if not exists public.character_states (
   current_day_key text not null,
   punishment_locked boolean not null default false,
   disciplined_streak integer not null default 0,
+  plan_tier text not null default 'free' check (plan_tier in ('free', 'pro')),
+  working_style_profile jsonb,
+  psych_profile jsonb,
   state_json jsonb not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Idempotent migrations for existing deployments
+alter table public.character_states
+  add column if not exists plan_tier text not null default 'free' check (plan_tier in ('free', 'pro'));
+alter table public.character_states
+  add column if not exists working_style_profile jsonb;
+alter table public.character_states
+  add column if not exists psych_profile jsonb;
 
 alter table public.character_states enable row level security;
 

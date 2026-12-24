@@ -37,6 +37,7 @@ export const en = {
     today: "Today",
     fiveYearPath: "5-Year Path",
     insights: "Insights",
+    calibration: "Calibration",
     campfire: "The Evening Campfire",
     openToday: "Open Today",
     buildYourPath: "Build Your Path",
