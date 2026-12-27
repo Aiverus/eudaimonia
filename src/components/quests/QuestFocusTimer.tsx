@@ -52,6 +52,24 @@ interface PopoverCoords {
   openAbove: boolean;
 }
 
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "textarea:not([disabled])",
+  'input:not([disabled]):not([type="hidden"])',
+  "select:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) =>
+      !el.hasAttribute("disabled") &&
+      el.getAttribute("aria-hidden") !== "true" &&
+      (el.offsetParent !== null || el === document.activeElement)
+  );
+}
+
 function SoundscapeIcon({
   id,
   className = "h-3.5 w-3.5 shrink-0",
@@ -321,9 +339,9 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
     };
   }, [audioPopoverOpen]);
 
-  // Focus View scroll-lock, Escape key exit, and focus restoration
+  // Focus View scroll-lock, focus trap, Escape key exit, and focus restoration
   useEffect(() => {
-    if (!focusViewOpen) return;
+    if (!focusViewOpen || disabled) return;
 
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -342,6 +360,35 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
         event.preventDefault();
         event.stopPropagation();
         setFocusViewOpen(false);
+        return;
+      }
+
+      if (event.key === "Tab") {
+        const dialog = focusViewRef.current;
+        if (!dialog) return;
+
+        const focusables = getFocusableElements(dialog);
+        if (focusables.length === 0) {
+          event.preventDefault();
+          dialog.focus();
+          return;
+        }
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+
+        if (event.shiftKey) {
+          if (active === first || !dialog.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (active === last || !dialog.contains(active)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
       }
     };
 
@@ -358,7 +405,7 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
         previouslyFocused.focus();
       }
     };
-  }, [focusViewOpen]);
+  }, [focusViewOpen, disabled]);
 
   if (disabled) return null;
 
@@ -407,9 +454,11 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
     e.stopPropagation();
     e.preventDefault();
     setPickerOpen(false);
+    setAudioPopoverOpen(false);
     firedFinishRef.current = false;
     onBeforeStatusChangeRef.current?.(quest.id, true, getSourceCardEl());
     focusTimerStore.start(quest.id, defaultDurationMs);
+    setFocusViewOpen(true);
   }
 
   function handlePause(e: React.MouseEvent) {
@@ -676,7 +725,8 @@ export const QuestFocusTimer = React.memo(function QuestFocusTimer({
             aria-label={`${labels.focusModeBadge}: ${quest.title}`}
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
-            className="fixed inset-0 z-50 flex flex-col bg-tavern-bg/95 backdrop-blur-md focus:outline-none"
+            onMouseDown={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[60] flex flex-col overflow-y-auto overscroll-contain bg-tavern-bg/95 backdrop-blur-md focus:outline-none"
           >
             {/* Top bar */}
             <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-6 pt-6 sm:px-8 sm:pt-8">
